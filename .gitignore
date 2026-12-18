@@ -1,0 +1,14 @@
+# Binarios compilados (se publican en Releases, no en el código)
+dist/
+*.exe
+*.apk
+*.idsig
+
+# Salida intermedia de Android
+android/build/
+
+# Clave de firma del APK: NUNCA subirla
+android/signing/
+*.jks
+*.keystore
+keystore.properties
