@@ -22,6 +22,8 @@ namespace GoCleaner
         public int SmallFilesCount;
         public bool Denied;
         public bool Reparse;
+        public DateTime Newest;   // archivo modificado más reciente en todo el subárbol
+        public bool HasExe;       // hay algún .exe en el subárbol (indica programa instalado)
 
         public string FullPath
         {
@@ -123,6 +125,8 @@ namespace GoCleaner
             long localSize = 0, localFiles = 0, smallSize = 0;
             int smallCount = 0;
             long[] tSize = null, tCount = null;
+            DateTime newest = DateTime.MinValue;
+            bool hasExe = false;
 
             try
             {
@@ -159,6 +163,9 @@ namespace GoCleaner
                             long size = Native.Size(ref d);
                             localSize += size;
                             localFiles++;
+                            DateTime w = Native.FileTime(d.ftWriteLow, d.ftWriteHigh);
+                            if (w > newest) newest = w;
+                            if (!hasExe && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) hasExe = true;
                             int t = FileTypes.Of(name);
                             tSize[t] += size;
                             tCount[t]++;
@@ -231,6 +238,8 @@ namespace GoCleaner
                     childSize += c.Size;
                     childFiles += c.Files;
                     childDirs += c.Dirs + 1;
+                    if (c.Newest > newest) newest = c.Newest;
+                    if (c.HasExe) hasExe = true;
                 }
                 subs.Sort((a, b) => b.Size.CompareTo(a.Size));
                 node.Children = subs.ToArray();
@@ -242,6 +251,8 @@ namespace GoCleaner
             }
             node.SmallFilesSize = smallSize;
             node.SmallFilesCount = smallCount;
+            node.Newest = newest > node.Modified ? newest : node.Modified;
+            node.HasExe = hasExe;
             node.Size = localSize + childSize;
             node.Files = localFiles + childFiles;
             node.Dirs = childDirs;

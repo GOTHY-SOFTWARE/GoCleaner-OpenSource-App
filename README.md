@@ -1,20 +1,22 @@
 <div align="center">
 
-# 🧹 GoCleaner
+<img src="docs/icono.png" alt="GoCleaner" width="96">
 
-**Liberá espacio en tu PC y en tu celular, en segundos.**
+# GoCleaner
 
-GoCleaner analiza tus discos, te muestra qué ocupa más lugar (de mayor a menor), te dice qué es del sistema y qué podés borrar, y elimina solo los archivos temporales que siempre se pueden borrar.
+**Hacé lugar en tu PC y en tu celular, paso a paso.**
+
+GoCleaner te guía con instrucciones simples, una por una: borra solo lo que siempre se puede borrar, encuentra restos de programas que ya desinstalaste y te muestra lo que más ocupa para que decidas vos.
 
 > **Este software es open source, y será gratis de por vida.**
-> Funciona **sin internet**: no tiene servidores, no pide cuenta y no guarda ni envía ningún dato tuyo.
+> Funciona **sin internet**: no tiene servidores, no pide cuenta y no envía ningún dato tuyo.
 
 **[⬇️ Descargar para Windows](https://github.com/GOTHY-SOFTWARE/gocleaner-opensource/releases/latest/download/GoCleaner-Setup.exe)** &nbsp;·&nbsp;
 **[⬇️ Descargar para Android](https://github.com/GOTHY-SOFTWARE/gocleaner-opensource/releases/latest/download/GoCleaner.apk)**
 
 Hecho por **Gothy Software**
 
-<img src="docs/windows-inicio.png" alt="GoCleaner en Windows" width="820">
+<img src="docs/windows-paso.png" alt="GoCleaner en Windows" width="820">
 
 </div>
 
@@ -32,22 +34,14 @@ No hace falta saber nada de programación ni de GitHub. Solo seguí los pasos.
    hacé clic en **«Más información»** y después en **«Ejecutar de todas formas»**.
    *(Aparece porque el programa es nuevo y no tiene un certificado pago de Microsoft. El código es público: cualquiera puede revisarlo acá.)*
 4. Cuando Windows pregunte **«¿Quiere permitir que esta aplicación haga cambios?»**, tocá **Sí**.
-   *(GoCleaner necesita permiso de administrador para poder limpiar la carpeta de temporales de Windows.)*
+   *(GoCleaner necesita permiso de administrador para limpiar los temporales de Windows y los restos de programas.)*
 5. Tocá **Instalar** y después **Abrir GoCleaner**.
 
 Listo: lo vas a encontrar en el **menú Inicio** y en el **escritorio**.
 
-<img src="docs/windows-instalador.png" alt="Instalador de GoCleaner" width="420">
-
-**¿Cómo se usa?**
-1. Elegí los discos que querés analizar (vienen todos marcados).
-2. Tocá **Analizar ahora**.
-3. Mirá los resultados en **Inicio**, **Carpetas**, **Archivos pesados** y **Por tipo**. Cada cosa tiene una etiqueta de color que te dice si podés borrarla.
-4. Para borrar algo a mano: clic derecho › **Enviar a la papelera**. (Lo del sistema está protegido y no se puede borrar desde GoCleaner.)
+> ¿No querés instalar nada? En la página de descargas también está **GoCleaner.exe**, la versión portable: se abre con doble clic.
 
 **¿Cómo lo desinstalo?** Configuración › Aplicaciones › GoCleaner › Desinstalar.
-
-> ¿No querés instalar nada? En la misma página de descarga está **GoCleaner.exe**, la versión portable: se abre directamente con doble clic.
 
 ### 📱 En Android (8.0 o superior)
 
@@ -57,46 +51,58 @@ Listo: lo vas a encontrar en el **menú Inicio** y en el **escritorio**.
 4. Si aparece **Google Play Protect**, tocá **«Más detalles» › «Instalar de todas formas»**.
    *(Pasa con cualquier app que no se descarga desde Play Store.)*
 5. Abrí **GoCleaner** y tocá **«Dar acceso»**. Activá **«Permitir acceso para administrar todos los archivos»** y volvé a la app.
-   *(Lo necesita para poder ver tus carpetas. Todo se procesa en el celular: nada se sube a internet.)*
-6. Tocá **Analizar ahora**.
+   *(Lo necesita para ver tus carpetas. Todo se procesa en el celular: nada se sube a internet.)*
 
 <p align="center">
-  <img src="docs/android-resultados.png" alt="Resultado del análisis en Android" width="250">
-  <img src="docs/android-carpetas.png" alt="Carpetas de mayor a menor" width="250">
-  <img src="docs/android-archivos.png" alt="Archivos más pesados" width="250">
+  <img src="docs/android-inicio.png" alt="Inicio en Android" width="220">
+  <img src="docs/android-restos.png" alt="Restos de apps desinstaladas" width="220">
+  <img src="docs/android-revisar.png" alt="Revisar antes de borrar (modo día)" width="220">
+  <img src="docs/android-final.png" alt="Final" width="220">
 </p>
 
 ---
 
-## 🧽 ¿Qué borra solo y qué no?
+## 🧭 Cómo se usa
 
-GoCleaner **solo borra automáticamente lo que siempre se puede borrar** sin riesgo. Esta limpieza se puede apagar con el interruptor **«Limpieza automática»**. Todo lo demás te lo muestra y vos decidís.
+GoCleaner no es un panel lleno de números: es una **visita guiada**. Abrís la app, tocás **Empezar** y vas pasando de un paso al otro con un botón grande.
 
-| | Se borra automáticamente al analizar | Te lo muestra para que decidas |
+| Paso | Qué hace | Qué tenés que hacer |
 |---|---|---|
-| **Windows** | Temporales de Windows y de cada usuario (con más de 24 h), caché de Chrome/Edge/Brave/Opera/Vivaldi/Firefox, caché de sombreadores (DirectX, NVIDIA, AMD), informes de errores, volcados de memoria, descargas viejas de Windows Update. *Opcional:* vaciar la papelera. | Descargas, instaladores viejos, juegos, programas, cachés de desarrollo (`node_modules`, NuGet, Gradle…), `Windows.old`, archivo de hibernación y todo lo personal. |
-| **Android** | Miniaturas de la galería (`.thumbnails`, se regeneran solas) y archivos `.tmp` con más de 24 h. | WhatsApp, Telegram, Descargas, APK, fotos y videos, carpetas de apps. |
+| **1. Limpieza automática** | Borra sola lo que **siempre** se puede borrar (temporales, cachés de navegadores, informes de errores…). | Nada. Mirás cuánto se liberó y seguís. |
+| **2. Restos de programas** | Encuentra lo que dejaron programas que **ya desinstalaste**: carpetas, claves del registro, accesos directos rotos y programas «fantasma». | Ya viene marcado. Tocás **Borrar** y listo. |
+| **3. Basura** | Cachés de apps, instaladores viejos, volcados de errores. | Ya viene marcado. Tocás **Borrar**. |
+| **4. Revisar** | Descargas, carpetas temporales de programas, logs, `node_modules`, WhatsApp, Telegram… | Marcás solo lo que ya no necesites. |
+| **5. Lo más grande** | Tus archivos más pesados. | Nada viene marcado: elegís vos. |
+| **6. Ajustes de Windows** | Vaciar la papelera, apagar la hibernación, achicar actualizaciones viejas. | Un botón por cosa, solo si te sirve. |
+
+- **Borrado masivo:** cada grupo se borra entero con un botón. En Windows también podés hacer **clic derecho › «Borrar todo este grupo»**.
+- **Excluir algo:** abrí el grupo (flechita), desmarcá lo que quieras conservar, o hacé **clic derecho** (mantené apretado en Android) **› «Excluir siempre»** para que no vuelva a aparecer. Las exclusiones se ven y se quitan desde **Configuración**.
+- **Sin preguntar:** en la pantalla de inicio (y en **Configuración**) podés elegir que los temporales y los restos de programas se borren solos al analizar.
+- **Día y noche:** en **Configuración › Apariencia** elegís *Día*, *Noche* o *Como Windows/el celular*.
+
+### ¿Qué borra solo y qué no?
+
+| | Se borra solo (si lo dejás activado) | Te lo muestra para que decidas |
+|---|---|---|
+| **Windows** | Temporales de Windows y de tu usuario (con más de 24 h), caché de Chrome/Edge/Brave/Opera/Vivaldi/Firefox, caché de sombreadores (DirectX, NVIDIA, AMD), informes de errores, volcados de memoria, descargas viejas de Windows Update. *Opcional:* restos de programas desinstalados y vaciar la papelera. | Restos de programas (si no activaste el modo automático), cachés de apps, descargas, `node_modules` de tus proyectos, logs, ISOs y tus archivos grandes. |
+| **Android** | Miniaturas de la galería (se regeneran solas) y archivos `.tmp` viejos. *Opcional:* restos de apps desinstaladas (las carpetas con fotos o videos **nunca** se borran solas). | APKs, papelera de la galería, cachés sueltas, estados de WhatsApp vistos, WhatsApp, Telegram, Descargas y tus archivos grandes. |
 
 Lo que está **en uso** o se creó en las **últimas 24 horas** nunca se toca.
 
-**Las etiquetas de color**
+**¿Cómo sabe que un programa ya no está?** Una carpeta solo se marca como «resto» si:
+- su nombre no coincide con ningún programa instalado, servicio, tarea de inicio ni programa abierto;
+- **no tiene ningún ejecutable** adentro (si lo tiene, podría ser un programa portable);
+- **hace meses que no se usa**;
+- y no es una carpeta conocida de Windows, de drivers ni de herramientas de programación.
 
-| Etiqueta | Qué significa |
-|---|---|
-| 🔴 **Sistema / Protegido** | Es de Windows o de Android. No se borra. |
-| 🟠 **Programa** | Es un programa o juego instalado. Para liberar espacio, desinstalalo. |
-| 🟢 **Temporal** | Temporal que GoCleaner ya limpia solo. |
-| 🟩 **Borrable** | Caché, volcado o instalador viejo. Se puede borrar. |
-| 🟡 **Revisar** | Descargas, logs, chats… Probablemente haya cosas para borrar. |
-| 🔵 **Personal** | Tus fotos, documentos y videos. Vos decidís. |
-| 🟣 **Datos de apps** | Configuración de programas. Mejor no tocar. |
+Antes de borrar algo del **registro**, GoCleaner guarda una copia (`.reg`) en `%APPDATA%\Gothy Software\GoCleaner\respaldos-del-registro`. Para restaurarla, hacé doble clic en el archivo.
 
-> **¿Por qué en Android no borra la caché de las otras apps?** Desde Android 11, el sistema no deja que una app borre datos de otras (sin *root*). GoCleaner te lleva directo a *Ajustes › Almacenamiento* para hacerlo desde ahí.
+> **¿Por qué en Android no borra la caché de las otras apps?** Desde Android 11, el sistema no deja que una app borre datos de otras (sin *root*). En el último paso, GoCleaner te lleva directo a Ajustes para hacerlo desde ahí.
 
 ## 🔒 Privacidad
 
-- **No usa internet.** No hay servidor, ni cuentas, ni anuncios, ni estadísticas. El único link a internet es el botón «GitHub», que abre esta página en tu navegador solo si lo tocás.
-- **No guarda datos.** El análisis vive en la memoria mientras la app está abierta y se borra al cerrarla.
+- **No usa internet.** No hay servidor, ni cuentas, ni anuncios, ni estadísticas. El único enlace es el botón «Open source», que **te pregunta antes** de abrir esta página en tu navegador.
+- **No envía ni recolecta datos.** Solo guarda en tu propio equipo tus preferencias (tema, opciones automáticas y exclusiones).
 - **Código abierto.** Cualquiera puede leer exactamente qué hace.
 
 ---
@@ -108,40 +114,48 @@ Lo que está **en uso** o se creó en las **últimas 24 horas** nunca se toca.
 ```
 gocleaner-opensource/
 ├── src/                    # App de Windows (C# 5, .NET Framework 4.8, WPF)
-│   ├── Program.cs          #   punto de entrada + modos de diagnóstico (--report, --dryclean, --shot)
-│   ├── MainUI.cs           #   lógica de la ventana (carga ui/MainWindow.xaml)
+│   ├── Program.cs          #   punto de entrada + modos de diagnóstico (--plan, --dryclean, --flowtest, --shot)
+│   ├── MainUI.cs           #   el asistente paso a paso (carga ui/MainWindow.xaml)
 │   ├── Scanner.cs          #   recorrido paralelo del disco (FindFirstFileEx) + top de archivos
-│   ├── Classifier.cs       #   decide Sistema / Programa / Borrable / Personal… por ruta
-│   ├── Cleaner.cs          #   lista de ubicaciones que siempre se pueden limpiar + borrado seguro
+│   ├── Classifier.cs       #   qué es cada ruta (Sistema, Programa, Borrable…) y en qué grupo va
+│   ├── Plan.cs             #   arma los grupos de cada paso (CleanGroup / CleanItem / ActionItem)
+│   ├── Leftovers.cs        #   restos de programas desinstalados, accesos rotos, programas fantasma
+│   ├── Cleaner.cs          #   limpieza automática de ubicaciones que siempre se pueden borrar
+│   ├── Deleter.cs          #   borra (definitivo, a la papelera o registro con copia .reg)
+│   ├── Config.cs           #   preferencias y exclusiones (archivo local)
 │   └── Native.cs           #   P/Invoke a Win32 (rutas largas \\?\, papelera, etc.)
-├── ui/MainWindow.xaml      # Diseño de la ventana (se embebe en el .exe)
+├── ui/MainWindow.xaml      # Diseño de la ventana (estilo burbuja, tema día/noche)
 ├── setup/Setup.cs          # Instalador/desinstalador (WPF, embebe GoCleaner.exe)
-├── build/                  # Manifiesto (admin, DPI) e ícono
+├── build/                  # Manifiesto, ícono y logo.ps1 (dibujo del logo, compartido con Android)
 ├── build.ps1               # Compila GoCleaner.exe y GoCleaner-Setup.exe
 ├── android/                # App de Android (Java 8, sin Gradle ni AndroidX)
 │   ├── AndroidManifest.xml
-│   ├── res/                #   tema e íconos
+│   ├── res/                #   tema e íconos (adaptativos)
 │   ├── src/com/gothysoftware/gocleaner/
-│   │   ├── MainActivity.java   # interfaz (hecha por código)
+│   │   ├── MainActivity.java   # el asistente paso a paso (interfaz hecha por código)
+│   │   ├── PlanBuilder.java    # grupos de cada paso y restos de apps desinstaladas
 │   │   ├── Scanner.java        # recorrido paralelo (ForkJoin)
-│   │   ├── Classifier.java     # reglas de clasificación para Android
 │   │   ├── Cleaner.java        # limpieza automática
+│   │   ├── Groups.java         # CleanGroup / CleanItem
+│   │   ├── Prefs.java          # preferencias y exclusiones
 │   │   ├── Model.java          # DirNode, FileEntry, tipos de archivo, formatos
-│   │   └── Ui.java             # paleta, íconos vectoriales y barras
-│   └── build-apk.ps1       # Compila y firma GoCleaner.apk
+│   │   └── Ui.java             # paleta día/noche, íconos vectoriales, casillas y logo
+│   ├── make-icons.ps1      #   genera los íconos a partir de build/logo.ps1
+│   └── build-apk.ps1       #   compila y firma GoCleaner.apk
 └── docs/                   # Capturas para este README
 ```
 
-Las dos apps comparten la misma idea:
+Las dos apps siguen la misma idea:
 
-1. **Cleaner** borra lo que está en una lista cerrada de ubicaciones seguras. No sigue enlaces simbólicos ni *junctions* y respeta una antigüedad mínima.
-2. **Scanner** recorre todo en paralelo y arma un árbol (`DirNode`) con tamaños acumulados, archivos ≥ 1 MB y un top de los más pesados.
-3. **Classifier** toma una ruta y devuelve una categoría y un consejo. **Si querés agregar una regla nueva, este es el lugar.**
-4. La interfaz solo muestra el árbol, ordenado de mayor a menor.
+1. **Cleaner** borra solo lo que está en una lista cerrada de ubicaciones seguras. No sigue enlaces simbólicos ni *junctions* y respeta una antigüedad mínima.
+2. **Scanner** recorre todo en paralelo y arma un árbol (`DirNode`) con tamaños acumulados.
+3. **Classifier** (Windows) y **PlanBuilder** (Android) deciden en qué grupo va cada cosa. **Si querés agregar una regla nueva, este es el lugar.**
+4. **Leftovers** (Windows) busca restos de programas con las reglas de seguridad que se explican más arriba.
+5. La interfaz es un asistente: una pantalla, un paso a la vez, con grupos que se borran de una.
 
 ### Compilar la versión de Windows
 
-**Solo necesitás Windows 10/11.** No hace falta Visual Studio ni el SDK de .NET: se usa el compilador de C# que ya trae Windows (.NET Framework 4.8). Por eso el código está en **C# 5**: sin `$"..."`, sin `?.`, sin `nameof`.
+**Solo necesitás Windows 10/11.** No hace falta Visual Studio ni el SDK de .NET: se usa el compilador de C# que ya trae Windows (.NET Framework 4.8). Por eso el código está en **C# 5**: sin `$"..."`, sin `?.` y sin `nameof`.
 
 ```powershell
 git clone https://github.com/GOTHY-SOFTWARE/gocleaner-opensource.git
@@ -154,12 +168,14 @@ El resultado queda en `dist/`:
 - `GoCleaner-Setup.exe`: el instalador.
 - `GoCleaner-test.exe` (con `-Test`): la misma app **sin pedir administrador**, ideal para probar.
 
-Modos de diagnóstico, que **no borran nada**:
+Modos de prueba:
 
 ```powershell
-dist\GoCleaner-test.exe --report C:\ informe.txt      # analiza y escribe un informe
-dist\GoCleaner-test.exe --dryclean simulacion.txt     # muestra qué limpiaría
-dist\GoCleaner-test.exe --shot C:\ captura.png 1      # captura de la pantalla (0=Inicio, 1=Carpetas, 2=Archivos, 3=Tipos, 4=Limpieza)
+dist\GoCleaner-test.exe --plan C:\ plan.txt                 # qué propondría cada paso (NO borra nada)
+dist\GoCleaner-test.exe --dryclean simulacion.txt           # qué borraría la limpieza automática (NO borra nada)
+dist\GoCleaner-test.exe --shot C:\ captura.png 2 noche       # captura de un paso (-1 inicio, 98 configuración, 97 aviso de GitHub)
+dist\GoCleaner-test.exe --flowtest C:\carpeta-de-prueba log.txt [Software\ClaveDePrueba]
+#   recorre el asistente entero como un usuario y SÍ borra, pero solo lo que está en la carpeta (y la clave HKCU) de prueba
 ```
 
 ### Compilar la versión de Android
@@ -198,16 +214,17 @@ adb logcat -s AndroidRuntime:E               # muestra errores si la app se cier
 ### Reglas del proyecto
 
 - **Nada de red.** No agregues telemetría, anuncios, cuentas ni llamadas a servidores. Es una promesa del proyecto.
-- **Seguridad ante todo.** La limpieza automática solo puede tocar ubicaciones que *siempre* se pueden borrar. Si tenés dudas, la regla va en `Classifier` como «Revisar», no en `Cleaner`.
+- **Seguridad ante todo.** La limpieza automática solo puede tocar ubicaciones que *siempre* se pueden borrar. Si tenés dudas, la regla va al paso «Revisar» (sin marcar), no a «Basura». Nunca borres algo que pueda ser de un programa instalado (por ejemplo, `node_modules` dentro de una app o `LocalCache` de las apps de la Tienda).
 - **Sin dependencias externas.** Las dos apps se compilan solo con lo que trae Windows y el SDK de Android.
-- **Textos en español** (rioplatense, de «vos»).
+- **Asistente, no dashboard.** Cada pantalla tiene una sola tarea clara y un botón principal.
+- **Textos en español** (rioplatense, de «vos»), con letra grande.
 - Mantené **C# 5** en Windows y **Java 8** en Android.
 
 ### Cómo contribuir
 
 1. Hacé un **fork** del repositorio (botón *Fork*, arriba a la derecha).
-2. Creá una rama para tu cambio: `git checkout -b mejora-clasificacion-steam`.
-3. Compilá y probá con `GoCleaner-test.exe` y los modos `--report` / `--dryclean`. En Android, probalo en un celular o emulador.
+2. Creá una rama para tu cambio: `git checkout -b mejora-restos-steam`.
+3. Compilá y probá con `GoCleaner-test.exe` y los modos `--plan` / `--flowtest`. En Android, probalo en un celular o emulador.
 4. Hacé commit con un mensaje claro y subí la rama a tu fork.
 5. Abrí un **Pull Request** contra `main` contando qué cambia, por qué y cómo lo probaste. Si cambia la interfaz, sumá capturas.
 
@@ -215,7 +232,7 @@ adb logcat -s AndroidRuntime:E               # muestra errores si la app se cier
 
 ### Publicar una versión (mantenedores)
 
-1. Subí el número de versión en `src/Program.cs`, `setup/Setup.cs` (`Version`) y `android/AndroidManifest.xml` (`versionCode` + `versionName`).
+1. Subí el número de versión en `src/Program.cs`, `setup/Setup.cs` (`Version` y el texto «versión») y `android/AndroidManifest.xml` (`versionCode` y `versionName`).
 2. Compilá: `build.ps1` y `android\build-apk.ps1` (con la clave oficial en `android/signing/`).
 3. Creá el Release con los tres archivos (los links de descarga de este README siempre apuntan al último):
 

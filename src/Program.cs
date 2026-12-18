@@ -13,9 +13,9 @@ using System.Windows.Threading;
 [assembly: System.Reflection.AssemblyProduct("GoCleaner")]
 [assembly: System.Reflection.AssemblyCompany("Gothy Software")]
 [assembly: System.Reflection.AssemblyCopyright("© 2026 Gothy Software")]
-[assembly: System.Reflection.AssemblyDescription("GoCleaner - analizador de espacio y limpiador de temporales (open source)")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyDescription("GoCleaner - limpiador de disco guiado, gratis y open source")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace GoCleaner
 {
@@ -24,13 +24,26 @@ namespace GoCleaner
         [STAThread]
         private static int Main(string[] args)
         {
-            // Modos de diagnóstico (no borran nada):
-            //   --report <ruta> <salida.txt>        analiza y escribe un informe de texto
-            //   --dryclean <salida.txt>             muestra qué limpiaría, sin borrar
-            //   --shot <ruta> <salida.png> [página] captura de la interfaz con los resultados
-            if (args.Length >= 3 && args[0] == "--report") return Report(args[1], args[2]);
+            // Modos de diagnóstico (NO borran nada):
+            //   --plan <ruta> <salida.txt>               qué propondría cada paso del asistente
+            //   --dryclean <salida.txt>                  qué borraría la limpieza automática
+            //   --shot <ruta|-> <salida.png> <paso> [dia|noche]   captura de un paso (-1 bienvenida, 98 configuración, 97 aviso de GitHub)
+            if (args.Length >= 3 && args[0] == "--plan") return PlanReport(args[1], args[2]);
             if (args.Length >= 2 && args[0] == "--dryclean") return DryClean(args[1]);
-            if (args.Length >= 3 && args[0] == "--shot") return Shot(args[1], args[2], args.Length > 3 ? int.Parse(args[3]) : 0);
+            if (args.Length >= 3 && args[0] == "--flowtest")
+            {
+                // --flowtest <carpeta de prueba> <salida.txt> [clave HKCU de prueba]   (SÍ borra, pero solo lo de la carpeta/clave de prueba)
+                var app2 = new Application();
+                Config.Load();
+                var ui2 = new MainUI();
+                ui2.Win.Show();
+                var log = new StringBuilder();
+                ui2.FlowTest(args[1], args.Length > 3 ? args[3] : null, log);
+                File.WriteAllText(args[2], log.ToString(), Encoding.UTF8);
+                ui2.Win.Close();
+                return 0;
+            }
+            if (args.Length >= 4 && args[0] == "--shot") return Shot(args[1], args[2], int.Parse(args[3]), args.Length > 4 ? args[4] : null);
 
             var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
             app.DispatcherUnhandledException += (s, e) =>
@@ -38,55 +51,49 @@ namespace GoCleaner
                 MessageBox.Show("Ocurrió un error inesperado:\n\n" + e.Exception.Message, "GoCleaner", MessageBoxButton.OK, MessageBoxImage.Error);
                 e.Handled = true;
             };
+            Config.Load();
             var ui = new MainUI();
             app.Run(ui.Win);
             return 0;
         }
 
-        private static int Report(string path, string outFile)
+        private static int PlanReport(string path, string outFile)
         {
+            Config.Load();
             Classifier.Init(Cleaner.GetTargets());
-            var sc = new Scanner();
             var sw = Stopwatch.StartNew();
-            var root = sc.ScanRoot(path);
-            sw.Stop();
-            var sb = new StringBuilder();
-            sb.AppendLine("Ruta: " + path);
-            sb.AppendLine("Tiempo: " + sw.Elapsed.TotalSeconds.ToString("0.00") + " s");
-            sb.AppendLine("Total: " + Fmt.Size(root.Size) + "  archivos=" + sc.FilesScanned + "  carpetas=" + sc.DirsScanned + "  sin acceso=" + sc.DeniedDirs);
+            var sc = new Scanner();
+            var roots = new List<DirNode> { sc.ScanRoot(path) };
+            var tScan = sw.Elapsed.TotalSeconds;
             sw.Restart();
-            var sum = MainUI.Summarize(new List<DirNode> { root });
-            sb.AppendLine("Resumen por categoría: " + sw.Elapsed.TotalSeconds.ToString("0.00") + " s");
-            foreach (Kind k in Enum.GetValues(typeof(Kind))) sb.AppendLine(string.Format("   {0,-14} {1}", k, Fmt.Size(sum.KindSizes[(int)k])));
-            var revisar = new List<KeyValuePair<string, long>>();
-            CollectKind(root, Kind.Revisar, revisar);
-            foreach (var kv in revisar.OrderByDescending(x => x.Value).Take(10)) sb.AppendLine(string.Format("      revisar {0,10}  {1}", Fmt.Size(kv.Value), kv.Key));
-            sb.AppendLine();
-            foreach (var c in root.Children.Take(25))
+            var left = Leftovers.Find(roots, MainUI.KindBrush, MainUI.KindBack);
+            var tLeft = sw.Elapsed.TotalSeconds;
+            sw.Restart();
+            var plan = PlanBuilder.Build(roots, MainUI.KindBrush, MainUI.KindBack);
+            var tPlan = sw.Elapsed.TotalSeconds;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("SIMULACIÓN — no se borró nada");
+            sb.AppendLine(string.Format("Análisis {0:0.0} s · restos {1:0.0} s · plan {2:0.0} s · {3} archivos", tScan, tLeft, tPlan, sc.FilesScanned));
+            Action<string, IEnumerable<CleanGroup>> dump = (title, groups) =>
             {
-                var v = Classifier.ForDir(c.FullPath);
-                sb.AppendLine(string.Format("{0,12}  {1,-40} [{2}] {3}", Fmt.Size(c.Size), c.Name, v.Tag, v.Advice));
-            }
+                sb.AppendLine();
+                sb.AppendLine("=== " + title + " ===");
+                foreach (var g in groups)
+                {
+                    sb.AppendLine(string.Format("[{0}] {1}  —  {2} · {3}", g.IsChecked == true ? "x" : g.IsChecked == false ? " " : "~", g.Title, g.SizeText, g.CountText));
+                    foreach (var i in g.Items.Take(12)) sb.AppendLine(string.Format("      {0,10}  {1}  ({2})", i.SizeText, i.Path, i.Detail));
+                    if (g.Items.Count > 12) sb.AppendLine("      … y " + (g.Items.Count - 12) + " más");
+                }
+            };
+            dump("Restos de programas desinstalados", left.Groups);
+            dump("Basura que se puede borrar", plan.Borrable);
+            dump("Revisar antes de borrar", plan.Review);
+            dump("Lo más grande", plan.Large);
             sb.AppendLine();
-            foreach (var f in sc.TopFiles().Take(30))
-            {
-                var v = Classifier.ForFile(f.FullPath, f.Name);
-                sb.AppendLine(string.Format("{0,12}  [{1}] {2}", Fmt.Size(f.Size), v.Tag, f.FullPath));
-            }
+            sb.AppendLine("Papelera: " + Fmt.Size(plan.RecycleBinSize) + " · hiberfil: " + Fmt.Size(plan.HiberfilSize) + " · Windows.old: " + Fmt.Size(plan.WindowsOldSize) + " · WinSxS: " + Fmt.Size(plan.WinSxSSize));
             File.WriteAllText(outFile, sb.ToString(), Encoding.UTF8);
             return 0;
-        }
-
-        // Lista las carpetas de más arriba que caen en una categoría (diagnóstico).
-        private static void CollectKind(DirNode d, Kind k, List<KeyValuePair<string, long>> acc)
-        {
-            foreach (var c in d.Children)
-            {
-                if (c.Reparse) continue;
-                string p = c.FullPath;
-                if (Classifier.ForDir(p).Kind == k) acc.Add(new KeyValuePair<string, long>(p, c.Size));
-                else CollectKind(c, k, acc);
-            }
         }
 
         private static int DryClean(string outFile)
@@ -109,20 +116,29 @@ namespace GoCleaner
             Dispatcher.PushFrame(frame);
         }
 
-        private static int Shot(string path, string png, int page)
+        private static int Shot(string path, string png, int step, string theme)
         {
             var app = new Application();
+            Config.Load();
+            string savedTheme = Config.Theme;
+            if (theme == "dia") Config.Theme = "light";
+            if (theme == "noche") Config.Theme = "dark";
             var ui = new MainUI();
+            Config.Theme = savedTheme; // la captura no cambia la preferencia guardada
             ui.Win.WindowStartupLocation = WindowStartupLocation.Manual;
             ui.Win.Left = 0;
             ui.Win.Top = 0;
+            ui.Win.Width = 1120;
+            ui.Win.Height = 800;
             ui.Win.Show();
-            ui.Win.WindowState = WindowState.Normal;
-            ui.Win.Width = 1320;
-            ui.Win.Height = 840;
             Pump();
-            if (path != "-") ui.RunSyncForTest(new List<string> { path });
-            ui.SelectPage(page);
+            if (path != "-" && step >= 0 && step < 90)
+            {
+                ui.RunSyncForTest(new List<string> { path }, step);
+                ui.ExpandFirstGroupForTest();
+            }
+            else if (step == 98) ui.ShowSettingsForTest();
+            else if (step == 97) ui.ShowGitHubForTest();
             for (int i = 0; i < 6; i++) { Pump(); System.Threading.Thread.Sleep(60); }
             var root = (FrameworkElement)ui.Win.Content;
             var rtb = new RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);

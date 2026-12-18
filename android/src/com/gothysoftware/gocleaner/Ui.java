@@ -23,9 +23,24 @@ import android.widget.TextView;
 final class Ui {
     private Ui() {}
 
-    static final int BG = 0xFF0A0F1E, NAV = 0xFF0D1426, SURFACE = 0xFF111A30, SURFACE2 = 0xFF17223D, BORDER = 0xFF1E2A47;
-    static final int TEXT = 0xFFE8ECF5, MUTED = 0xFF8A95AE, FAINT = 0xFF5B6684, TEAL = 0xFF2DD4BF, TEAL_LIGHT = 0xFF5EEAD4, BLUE = 0xFF3B82F6;
-    static final int AMBER = 0xFFFBBF24, RED = 0xFFF87171;
+    // Paleta: cambia entre día y noche con applyTheme()
+    static int BG, NAV, SURFACE, SURFACE2, BORDER, TEXT, MUTED, FAINT, TEAL_LIGHT, OVERLAY;
+    static boolean dark = true;
+    static final int TEAL = 0xFF22D3EE, BLUE = 0xFF6366F1;   // degradé de la marca (cian → índigo)
+    static final int AMBER = 0xFFEAB308, RED = 0xFFF43F5E;
+
+    static void applyTheme(boolean isDark) {
+        dark = isDark;
+        if (isDark) {
+            BG = 0xFF0B1020; NAV = 0xFF0B1020; SURFACE = 0xFF141B31; SURFACE2 = 0xFF1C2541; BORDER = 0xFF253054;
+            TEXT = 0xFFF1F5FB; MUTED = 0xFF9AA6C2; FAINT = 0xFF5F6B8A; TEAL_LIGHT = 0xFF67E8F9; OVERLAY = 0xB3050816;
+        } else {
+            BG = 0xFFF3F6FB; NAV = 0xFFF3F6FB; SURFACE = 0xFFFFFFFF; SURFACE2 = 0xFFEAF0F8; BORDER = 0xFFDCE3EF;
+            TEXT = 0xFF0F172A; MUTED = 0xFF56627E; FAINT = 0xFF97A2B8; TEAL_LIGHT = 0xFF0891B2; OVERLAY = 0x800F172A;
+        }
+    }
+
+    static { applyTheme(true); }
 
     static float density = 3f;
 
@@ -43,8 +58,8 @@ final class Ui {
     }
 
     static GradientDrawable card() {
-        GradientDrawable g = round(SURFACE, 18);
-        g.setStroke(dp(1), 0xFF1A2541);
+        GradientDrawable g = round(SURFACE, 28);
+        g.setStroke(dp(1), BORDER);
         return g;
     }
 
@@ -122,7 +137,8 @@ final class Ui {
     // Íconos vectoriales dibujados a mano (sin librerías)
     // =====================================================================
     static final int I_HOME = 0, I_FOLDER = 1, I_FILE = 2, I_PIE = 3, I_BROOM = 4, I_PHONE = 5, I_SD = 6, I_CHECK = 7,
-            I_UP = 8, I_STACK = 9, I_TRASH = 10, I_BOLT = 11, I_CLOCK = 12, I_SEARCH = 13, I_INFO = 14, I_DOWNLOAD = 15, I_CHAT = 16;
+            I_UP = 8, I_STACK = 9, I_TRASH = 10, I_BOLT = 11, I_CLOCK = 12, I_SEARCH = 13, I_INFO = 14, I_DOWNLOAD = 15, I_CHAT = 16,
+            I_GEAR = 17, I_HEART = 18, I_LEFT = 19, I_RIGHT = 20, I_DOWN = 21, I_UPCHEV = 22, I_SUN = 23, I_MOON = 24, I_EXTERNAL = 25, I_AUTO = 26;
 
     static final class IconView extends View {
         int icon;
@@ -249,12 +265,146 @@ final class Ui {
                     path.moveTo(4.5f, 19.5f); path.lineTo(19.5f, 19.5f);
                     cv.drawPath(path, p);
                     break;
+                case I_GEAR:
+                    cv.drawCircle(12, 12, 3.2f, p);
+                    for (int t = 0; t < 8; t++) {
+                        double a = Math.PI * t / 4;
+                        path.moveTo((float) (12 + 6.2 * Math.cos(a)), (float) (12 + 6.2 * Math.sin(a)));
+                        path.lineTo((float) (12 + 9.2 * Math.cos(a)), (float) (12 + 9.2 * Math.sin(a)));
+                    }
+                    cv.drawCircle(12, 12, 6.2f, p);
+                    cv.drawPath(path, p);
+                    break;
+                case I_HEART:
+                    path.moveTo(12, 20); path.cubicTo(4, 14.5f, 2.5f, 10, 4.5f, 7); path.cubicTo(6.5f, 4, 10.5f, 4.5f, 12, 7.8f);
+                    path.cubicTo(13.5f, 4.5f, 17.5f, 4, 19.5f, 7); path.cubicTo(21.5f, 10, 20, 14.5f, 12, 20); path.close();
+                    cv.drawPath(path, p);
+                    break;
+                case I_LEFT:
+                    path.moveTo(19, 12); path.lineTo(5, 12); path.moveTo(11, 6); path.lineTo(5, 12); path.lineTo(11, 18);
+                    cv.drawPath(path, p);
+                    break;
+                case I_RIGHT:
+                    path.moveTo(5, 12); path.lineTo(19, 12); path.moveTo(13, 6); path.lineTo(19, 12); path.lineTo(13, 18);
+                    cv.drawPath(path, p);
+                    break;
+                case I_DOWN:
+                    path.moveTo(6, 9); path.lineTo(12, 15); path.lineTo(18, 9);
+                    cv.drawPath(path, p);
+                    break;
+                case I_UPCHEV:
+                    path.moveTo(6, 15); path.lineTo(12, 9); path.lineTo(18, 15);
+                    cv.drawPath(path, p);
+                    break;
+                case I_SUN:
+                    cv.drawCircle(12, 12, 4, p);
+                    for (int t = 0; t < 8; t++) {
+                        double a = Math.PI * t / 4;
+                        path.moveTo((float) (12 + 6.5 * Math.cos(a)), (float) (12 + 6.5 * Math.sin(a)));
+                        path.lineTo((float) (12 + 8.8 * Math.cos(a)), (float) (12 + 8.8 * Math.sin(a)));
+                    }
+                    cv.drawPath(path, p);
+                    break;
+                case I_MOON:
+                    path.moveTo(15.5f, 3.5f); path.cubicTo(9, 4.5f, 6.5f, 11, 9.5f, 16); path.cubicTo(12, 20, 17.5f, 21, 20.5f, 17.5f);
+                    path.cubicTo(14.5f, 17.5f, 11.5f, 10, 15.5f, 3.5f); path.close();
+                    cv.drawPath(path, p);
+                    break;
+                case I_EXTERNAL:
+                    path.moveTo(13, 4); path.lineTo(20, 4); path.lineTo(20, 11); path.moveTo(20, 4); path.lineTo(11, 13);
+                    path.moveTo(17, 14); path.lineTo(17, 19); path.lineTo(5, 19); path.lineTo(5, 7); path.lineTo(10, 7);
+                    cv.drawPath(path, p);
+                    break;
+                case I_AUTO:
+                    cv.drawRoundRect(new RectF(3.5f, 4.5f, 20.5f, 16), 2, 2, p);
+                    path.moveTo(9, 20); path.lineTo(15, 20); path.moveTo(12, 16); path.lineTo(12, 20);
+                    cv.drawPath(path, p);
+                    break;
                 case I_CHAT:
                     path.moveTo(4, 5.5f); path.lineTo(20, 5.5f); path.lineTo(20, 16.5f); path.lineTo(10, 16.5f); path.lineTo(5.5f, 20.5f); path.lineTo(5.5f, 16.5f); path.lineTo(4, 16.5f); path.close();
                     cv.drawPath(path, p);
                     break;
             }
             cv.restore();
+        }
+    }
+
+    /** Casilla redonda tipo burbuja: vacía, marcada (✓) o parcial (–). */
+    static final class CheckView extends View {
+        int state; // 0 nada, 1 todo, -1 parcial
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+
+        CheckView(Context c) { super(c); }
+
+        void set(int s) { state = s; invalidate(); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float w = getWidth(), h = getHeight(), r = Math.min(w, h) / 2f;
+            float cx = w / 2f, cy = h / 2f;
+            if (state == 0) {
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(r * 0.16f);
+                p.setColor(FAINT);
+                cv.drawCircle(cx, cy, r - r * 0.1f, p);
+                return;
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new android.graphics.LinearGradient(0, 0, w, h, TEAL, BLUE, android.graphics.Shader.TileMode.CLAMP));
+            cv.drawCircle(cx, cy, r, p);
+            p.setShader(null);
+            p.setColor(Color.WHITE);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(r * 0.2f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            path.reset();
+            if (state == 1) {
+                path.moveTo(cx - r * 0.42f, cy + r * 0.02f);
+                path.lineTo(cx - r * 0.1f, cy + r * 0.34f);
+                path.lineTo(cx + r * 0.44f, cy - r * 0.3f);
+            } else {
+                path.moveTo(cx - r * 0.4f, cy);
+                path.lineTo(cx + r * 0.4f, cy);
+            }
+            cv.drawPath(path, p);
+        }
+    }
+
+    /** Logo de GoCleaner: burbujas sobre fondo con degradé (igual que el ícono). */
+    static final class LogoView extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF r = new RectF();
+
+        LogoView(Context c) { super(c); }
+
+        @Override protected void onDraw(Canvas cv) {
+            float s = Math.min(getWidth(), getHeight());
+            float u = s / 256f;
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new android.graphics.LinearGradient(0, 0, s, s, TEAL, BLUE, android.graphics.Shader.TileMode.CLAMP));
+            r.set(0, 0, s, s);
+            cv.drawRoundRect(r, s * 0.32f, s * 0.32f, p);
+            p.setShader(null);
+            p.setColor(Color.WHITE);
+            cv.drawCircle(106 * u, 150 * u, 64 * u, p);
+            p.setAlpha(240); cv.drawCircle(186 * u, 84 * u, 32 * u, p);
+            p.setAlpha(210); cv.drawCircle(200 * u, 168 * u, 17 * u, p);
+            p.setAlpha(255);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(11 * u);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setColor(Color.argb(150, 34, 211, 238));
+            r.set(64 * u, 108 * u, 148 * u, 192 * u);
+            cv.drawArc(r, 195, 70, false, p);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.WHITE);
+            Path star = new Path();
+            float cx = 66 * u, cy = 58 * u, R = 26 * u, k = 6 * u;
+            star.moveTo(cx, cy - R); star.lineTo(cx + k, cy - k); star.lineTo(cx + R, cy); star.lineTo(cx + k, cy + k);
+            star.lineTo(cx, cy + R); star.lineTo(cx - k, cy + k); star.lineTo(cx - R, cy); star.lineTo(cx - k, cy - k); star.close();
+            cv.drawPath(star, p);
         }
     }
 

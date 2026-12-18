@@ -28,6 +28,7 @@ final class DirNode {
     String path;          // ruta absoluta
     long size, files, dirs, modified, smallSize;
     int smallCount;
+    int media;            // fotos y videos en todo el subárbol (de cualquier tamaño)
     boolean denied;
     DirNode[] children = NO_DIRS;
     FileEntry[] bigFiles = NO_FILES;

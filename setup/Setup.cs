@@ -14,8 +14,8 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("GoCleaner")]
 [assembly: AssemblyCompany("Gothy Software")]
 [assembly: AssemblyCopyright("© 2026 Gothy Software")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace GoCleanerSetup
 {
@@ -23,7 +23,7 @@ namespace GoCleanerSetup
     {
         public const string AppName = "GoCleaner";
         public const string Publisher = "Gothy Software";
-        public const string Version = "1.0.0";
+        public const string Version = "1.1.0";
         public const string UninstKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\GoCleaner";
 
         public static string InstallDir
@@ -189,16 +189,16 @@ namespace GoCleanerSetup
   <Window.Resources>
     <FontFamily x:Key='Icon'>Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
     <LinearGradientBrush x:Key='Accent' StartPoint='0,0' EndPoint='1,1'>
-      <GradientStop Color='#2DD4BF' Offset='0'/><GradientStop Color='#3B82F6' Offset='1'/>
+      <GradientStop Color='#22D3EE' Offset='0'/><GradientStop Color='#6366F1' Offset='1'/>
     </LinearGradientBrush>
     <Style x:Key='Primary' TargetType='Button'>
       <Setter Property='Foreground' Value='White'/><Setter Property='FontSize' Value='14.5'/><Setter Property='FontWeight' Value='SemiBold'/>
       <Setter Property='Cursor' Value='Hand'/><Setter Property='Background' Value='{StaticResource Accent}'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
         <Grid>
-          <Border CornerRadius='12' Background='{TemplateBinding Background}' Opacity='0.45' Margin='6,10,6,-6' IsHitTestVisible='False'><Border.Effect><BlurEffect Radius='18'/></Border.Effect></Border>
-          <Border CornerRadius='12' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
-          <Border x:Name='hl' CornerRadius='12' Background='White' Opacity='0' IsHitTestVisible='False'/>
+          <Border CornerRadius='23' Background='{TemplateBinding Background}' Opacity='0.45' Margin='6,10,6,-6' IsHitTestVisible='False'><Border.Effect><BlurEffect Radius='18'/></Border.Effect></Border>
+          <Border CornerRadius='23' Background='{TemplateBinding Background}' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+          <Border x:Name='hl' CornerRadius='23' Background='White' Opacity='0' IsHitTestVisible='False'/>
         </Grid>
         <ControlTemplate.Triggers>
           <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='hl' Property='Opacity' Value='0.1'/></Trigger>
@@ -209,7 +209,7 @@ namespace GoCleanerSetup
     <Style x:Key='Ghost' TargetType='Button'>
       <Setter Property='Foreground' Value='#C3CBDC'/><Setter Property='Cursor' Value='Hand'/>
       <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='Button'>
-        <Border x:Name='bd' CornerRadius='12' Background='#151F38' BorderBrush='#24314F' BorderThickness='1' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
+        <Border x:Name='bd' CornerRadius='23' Background='#151F38' BorderBrush='#24314F' BorderThickness='1' Padding='{TemplateBinding Padding}'><ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>
         <ControlTemplate.Triggers><Trigger Property='IsMouseOver' Value='True'><Setter TargetName='bd' Property='Background' Value='#1C2847'/></Trigger></ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -245,25 +245,31 @@ namespace GoCleanerSetup
       <Button x:Name='BtnClose' Style='{StaticResource Chrome}' Content='&#xE8BB;' HorizontalAlignment='Right' VerticalAlignment='Top'/>
       <StackPanel Margin='40,44,40,0'>
         <StackPanel Orientation='Horizontal'>
-          <Border Width='60' Height='60' CornerRadius='18' Background='{StaticResource Accent}'>
-            <Border.Effect><DropShadowEffect Color='#2DD4BF' BlurRadius='24' ShadowDepth='0' Opacity='0.4'/></Border.Effect>
-            <TextBlock Text='&#xEA99;' FontFamily='{StaticResource Icon}' FontSize='28' Foreground='White' HorizontalAlignment='Center' VerticalAlignment='Center'/>
-          </Border>
+          <Grid Width='64' Height='64'>
+            <Border CornerRadius='22' Background='{StaticResource Accent}'>
+              <Border.Effect><DropShadowEffect Color='#22D3EE' BlurRadius='24' ShadowDepth='0' Opacity='0.4'/></Border.Effect>
+            </Border>
+            <Ellipse Width='32' Height='32' Fill='White' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='11,22,0,0'/>
+            <Path Data='M 17.5,35 A 10.5,10.5 0 0 1 25.5,27' Stroke='#22D3EE' StrokeThickness='3' StrokeStartLineCap='Round' StrokeEndLineCap='Round' Opacity='0.75'/>
+            <Ellipse Width='16' Height='16' Fill='White' Opacity='0.94' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='38.5,13,0,0'/>
+            <Ellipse Width='8.5' Height='8.5' Fill='White' Opacity='0.82' HorizontalAlignment='Left' VerticalAlignment='Top' Margin='45.7,37.7,0,0'/>
+            <Path Data='M 16.5,8 L 17.9,13 L 22.8,14.5 L 17.9,16 L 16.5,21 L 15.1,16 L 10.2,14.5 L 15.1,13 Z' Fill='White'/>
+          </Grid>
           <StackPanel Margin='16,0,0,0' VerticalAlignment='Center'>
             <StackPanel Orientation='Horizontal'>
-              <TextBlock FontSize='28' FontWeight='Bold' FontFamily='Segoe UI Variable Display, Segoe UI'><Run Text='Go' Foreground='#5EEAD4'/><Run Text='Cleaner' Foreground='White'/></TextBlock>
+              <TextBlock FontSize='28' FontWeight='Bold' FontFamily='Segoe UI Variable Display, Segoe UI'><Run Text='Go' Foreground='#67E8F9'/><Run Text='Cleaner' Foreground='White'/></TextBlock>
               <Border Background='#2DD4BF' CornerRadius='6' Padding='7,2' Margin='12,0,0,0' VerticalAlignment='Center'>
                 <TextBlock Text='OPEN SOURCE' FontSize='11' FontWeight='Bold' Foreground='#052421'/>
               </Border>
             </StackPanel>
-            <TextBlock Text='by Gothy Software  ·  versión 1.0' Foreground='#6B7794' FontSize='12.5'/>
+            <TextBlock Text='by Gothy Software  ·  versión 1.1' Foreground='#6B7794' FontSize='12.5'/>
           </StackPanel>
         </StackPanel>
 
         <Grid x:Name='PageInstall' Margin='0,30,0,0'>
           <StackPanel>
-            <TextBlock TextWrapping='Wrap' Foreground='#A3ADC2' FontSize='13.5' LineHeight='20'>Analizá tus discos en segundos, mirá qué ocupa más espacio y eliminá automáticamente los archivos temporales y cachés que siempre se pueden borrar.</TextBlock>
-            <Border Background='#111A30' BorderBrush='#1A2541' BorderThickness='1' CornerRadius='12' Padding='14,10' Margin='0,18,0,0'>
+            <TextBlock TextWrapping='Wrap' Foreground='#A3ADC2' FontSize='13.5' LineHeight='20'>Te guía paso a paso para hacer lugar en tu PC: borra temporales, cachés y restos de programas desinstalados, y te muestra lo que más ocupa para que decidas.</TextBlock>
+            <Border Background='#111A30' BorderBrush='#1A2541' BorderThickness='1' CornerRadius='22' Padding='18,12' Margin='0,18,0,0'>
               <DockPanel>
                 <TextBlock Text='&#xE8B7;' FontFamily='{StaticResource Icon}' Foreground='#5EEAD4' FontSize='15' VerticalAlignment='Center'/>
                 <TextBlock x:Name='PathText' Margin='12,0,0,0' Foreground='#C3CBDC' VerticalAlignment='Center' TextTrimming='CharacterEllipsis'/>

@@ -13,7 +13,7 @@ $ico = Join-Path $root 'build\GoCleaner.ico'
 if (-not (Test-Path $ico)) { & (Join-Path $root 'build\make-icon.ps1') -Out $ico }
 
 $common = @('/nologo', '/optimize+', '/platform:x64', '/target:winexe', '/langversion:5', "/lib:$fw\WPF",
-    '/r:System.dll', '/r:System.Core.dll', '/r:System.Xaml.dll', '/r:System.Windows.Forms.dll', '/r:Microsoft.VisualBasic.dll',
+    '/r:System.dll', '/r:System.Core.dll', '/r:System.Xaml.dll', '/r:System.Windows.Forms.dll', '/r:Microsoft.VisualBasic.dll', '/r:System.Management.dll',
     '/r:WindowsBase.dll', '/r:PresentationCore.dll', '/r:PresentationFramework.dll',
     "/win32icon:$ico")
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }

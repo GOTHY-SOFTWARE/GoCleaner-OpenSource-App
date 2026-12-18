@@ -1,31 +1,23 @@
-﻿# Genera build\GoCleaner.ico (PNG embebidos de 16 a 256 px)
-param([string]$Out = "$PSScriptRoot\GoCleaner.ico")
+﻿# Genera build\GoCleaner.ico (PNG embebidos de 16 a 256 px) y, opcionalmente, un PNG grande de muestra.
+# Diseño "burbuja": fondo redondeado con degradé cian → índigo, una burbuja grande, dos chicas y un destello.
+param([string]$Out = "$PSScriptRoot\GoCleaner.ico", [string]$Preview = "")
 Add-Type -AssemblyName System.Drawing
+. "$PSScriptRoot\logo.ps1"
 
 function New-IconPng([int]$s) {
     $bmp = New-Object System.Drawing.Bitmap $s, $s
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = 'AntiAlias'
     $g.Clear([System.Drawing.Color]::Transparent)
-    $r = [single]($s * 0.22)
-    $path = New-Object System.Drawing.Drawing2D.GraphicsPath
-    $w = [single]($s - 1)
-    $path.AddArc(0, 0, $r, $r, 180, 90); $path.AddArc($w - $r, 0, $r, $r, 270, 90)
-    $path.AddArc($w - $r, $w - $r, $r, $r, 0, 90); $path.AddArc(0, $w - $r, $r, $r, 90, 90); $path.CloseFigure()
-    $bg = New-Object System.Drawing.Drawing2D.LinearGradientBrush (New-Object System.Drawing.Point 0, 0), (New-Object System.Drawing.Point $s, $s), ([System.Drawing.Color]::FromArgb(45, 212, 191)), ([System.Drawing.Color]::FromArgb(59, 130, 246))
-    $g.FillPath($bg, $path)
-    # Escoba (mismo glifo que el logo de la app)
-    $g.TextRenderingHint = 'AntiAliasGridFit'
-    $fontName = if ((New-Object System.Drawing.Text.InstalledFontCollection).Families.Name -contains 'Segoe Fluent Icons') { 'Segoe Fluent Icons' } else { 'Segoe MDL2 Assets' }
-    $font = New-Object System.Drawing.Font $fontName, ([single]($s * 0.50)), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
-    $fmt = New-Object System.Drawing.StringFormat
-    $fmt.Alignment = 'Center'; $fmt.LineAlignment = 'Center'
-    $g.DrawString([string][char]0xEA99, $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, ([single]($s * 0.03)), $s, $s), $fmt)
+    Draw-Logo $g $s $true 1.0
     $g.Dispose()
     $ms = New-Object System.IO.MemoryStream
     $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
     return , $ms.ToArray()
+}
+
+if ($Preview) {
+    [System.IO.File]::WriteAllBytes($Preview, (New-IconPng 512))
 }
 
 $sizes = 16, 24, 32, 48, 64, 128, 256

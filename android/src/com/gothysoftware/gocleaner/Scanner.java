@@ -60,7 +60,7 @@ final class Scanner {
         List<File> subFiles = new ArrayList<>();
         List<FileEntry> big = new ArrayList<>();
         long localSize = 0, localFiles = 0, smallSize = 0;
-        int smallCount = 0;
+        int smallCount = 0, localMedia = 0;
         boolean inAndroid = isUnderAndroid(node.path);
 
         for (File f : list) {
@@ -87,6 +87,7 @@ final class Scanner {
             localSize += size;
             localFiles++;
             int t = FileTypes.of(name);
+            if (t == 0 || t == 1) localMedia++;
             typeSizes.addAndGet(t, size);
             typeCounts.incrementAndGet(t);
             if (size >= BIG) {
@@ -112,7 +113,9 @@ final class Scanner {
         }
 
         long cs = 0, cf = 0, cd = 0;
-        for (DirNode c : subs) { cs += c.size; cf += c.files; cd += c.dirs + 1; }
+        int cm = 0;
+        for (DirNode c : subs) { cs += c.size; cf += c.files; cd += c.dirs + 1; cm += c.media; }
+        node.media = localMedia + cm;
         Collections.sort(subs, (a, b) -> Long.compare(b.size, a.size));
         Collections.sort(big, (a, b) -> Long.compare(b.size, a.size));
         node.children = subs.toArray(new DirNode[0]);

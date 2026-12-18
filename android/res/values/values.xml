@@ -5,7 +5,7 @@
         <item name="android:windowBackground">#FF0A0F1E</item>
         <item name="android:statusBarColor">#FF0A0F1E</item>
         <item name="android:navigationBarColor">#FF0D1426</item>
-        <item name="android:colorAccent">#FF2DD4BF</item>
+        <item name="android:colorAccent">#FF22D3EE</item>
         <item name="android:colorPrimary">#FF0D1426</item>
         <item name="android:colorPrimaryDark">#FF0A0F1E</item>
         <item name="android:alertDialogTheme">@android:style/Theme.Material.Dialog.Alert</item>

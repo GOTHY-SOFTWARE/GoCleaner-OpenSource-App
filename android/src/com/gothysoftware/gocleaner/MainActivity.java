@@ -2,7 +2,7 @@ package com.gothysoftware.gocleaner;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -17,17 +17,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.StatFs;
 import android.provider.Settings;
-import android.text.SpannableString;
-import android.text.Spanned;
 import android.text.TextUtils;
-import android.text.style.ForegroundColorSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.BaseAdapter;
+import android.view.Window;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -36,477 +32,332 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static com.gothysoftware.gocleaner.Ui.*;
 
+/**
+ * GoCleaner para Android: una visita guiada en una sola pantalla.
+ * Bienvenida → Analizando → Limpieza automática → Restos de apps → Basura → Revisar → Lo más grande → Ajustes → Final.
+ */
 public class MainActivity extends Activity {
     static final String REPO = "https://github.com/GOTHY-SOFTWARE/gocleaner-opensource";
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT, WRAP = ViewGroup.LayoutParams.WRAP_CONTENT;
 
-    // ---------- modelos de la interfaz ----------
+    enum StepKind { AUTO, LEFTOVERS, BORRABLE, REVIEW, LARGE, ACTIONS, DONE }
+
+    static final class Step {
+        StepKind kind;
+        String title, subtitle;
+        List<CleanGroup> groups = new ArrayList<>();
+        Step(StepKind k, String t, String s) { kind = k; title = t; subtitle = s; }
+    }
+
     static final class Vol {
         File root; String name; boolean primary, checked = true; long total, free;
     }
 
-    static final class Row {
-        String title, sub, size, tag;
-        int tagColor, icon, iconColor, barColor;
-        float fraction;
-        Object item;
-        long bytes;
-    }
-
     private final Handler h = new Handler(Looper.getMainLooper());
     private final List<Vol> vols = new ArrayList<>();
-    private List<DirNode> roots = new ArrayList<>();
-    private List<FileEntry> top = new ArrayList<>();
-    private List<CleanResult> cleanResults = new ArrayList<>();
+    private final Map<String, Long> freeBefore = new LinkedHashMap<>();
+    private List<Step> steps = new ArrayList<>();
+    private List<CleanResult> autoResults = new ArrayList<>();
+    private int current = -1;            // -1 bienvenida, -2 analizando
     private volatile Scanner scanner;
     private volatile String phase = "";
-    private long started, elapsed;
-    private boolean running;
-    private DirNode current;
-    private int page;
+    private boolean deleting;
+    private long freedTotal, started;
 
-    // ---------- vistas ----------
-    private FrameLayout pageHost;
-    private ScrollView homeScroll;
-    private View[] pages;
-    private LinearLayout[] navItems;
-    private LinearLayout permCard, volumesBox, progressCard, resultsBox, distLegend, tipsBox, cleanBox;
-    private Switch swClean;
-    private FrameLayout btnScan;
-    private TextView btnScanText, progPhase, progPath, progCount;
-    private IconView btnScanIcon;
-    private TextView statFreed, statFreedSub, statScanned, statScannedSub, statFiles, statFilesSub, statTime, distTotal;
-    private DistView distView;
-    private TextView folderTitle, folderSub;
-    private View btnUp;
-    private RowAdapter folderAdapter, filesAdapter, typesAdapter;
-    private View[] emptyViews = new View[4];
-    private View[] listViews = new View[4];
+    // vistas
+    private ScrollView scroll;
+    private LinearLayout body, dots;
+    private TextView stepPill, titleView, subtitleView, nextText, skipBtn;
+    private View stepHeader, backBtn;
+    private FrameLayout nextBtn;
+    private IconView nextIcon;
+    private TextView progPhase, progSize, progFiles, progPath;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Ui.density = getResources().getDisplayMetrics().density;
-        getWindow().setStatusBarColor(BG);
-        getWindow().setNavigationBarColor(NAV);
-
-        LinearLayout root = col(this);
-        root.setBackgroundColor(BG);
-        root.addView(buildHeader(), lp(MATCH, WRAP));
-        pageHost = new FrameLayout(this);
-        root.addView(pageHost, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        root.addView(buildNav(), lp(MATCH, WRAP));
-
-        pages = new View[]{buildHome(), buildFolders(), buildFiles(), buildTypes()};
-        for (View p : pages) pageHost.addView(p, new FrameLayout.LayoutParams(MATCH, MATCH));
-        setContentView(root);
-
+        Prefs.load(this);
         loadVolumes();
-        showPage(0);
+        buildUi();
+        showWelcome();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshPermission();
+        if (current == -1) showWelcome();
     }
 
     @Override
     public void onBackPressed() {
-        if (page == 1 && current != null && current.parent != null) { showFolder(current.parent); return; }
-        if (page != 0) { showPage(0); return; }
+        if (current > 0 && current < steps.size() && steps.get(current).kind != StepKind.DONE) { showStep(current - 1); return; }
         super.onBackPressed();
     }
 
     // =====================================================================
-    // Cabecera y navegación
+    // Estructura fija: barra superior, contenido y pie con botones
     // =====================================================================
-    private View buildHeader() {
-        LinearLayout r = row(this);
-        r.setPadding(dp(20), dp(16), dp(20), dp(10));
-        FrameLayout logo = new FrameLayout(this);
-        logo.setBackground(accent(13));
-        logo.setElevation(dp(6));
-        logo.addView(new IconView(this, I_BROOM, Color.WHITE), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
-        r.addView(logo, lp(dp(42), dp(42)));
+    private void buildUi() {
+        Ui.applyTheme(Prefs.isDark(this));
+        Window w = getWindow();
+        w.setStatusBarColor(BG);
+        w.setNavigationBarColor(BG);
+        int flags = 0;
+        if (!Ui.dark) {
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        }
+        w.getDecorView().setSystemUiVisibility(flags);
 
-        LinearLayout t = col(this);
-        SpannableString s = new SpannableString("GoCleaner");
-        s.setSpan(new ForegroundColorSpan(TEAL_LIGHT), 0, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        s.setSpan(new ForegroundColorSpan(Color.WHITE), 2, 9, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        TextView name = text(this, "", 21, TEXT);
-        name.setText(s);
+        LinearLayout root = col(this);
+        root.setBackgroundColor(BG);
+
+        // ---- barra superior ----
+        LinearLayout top = row(this);
+        top.setPadding(dp(18), dp(14), dp(14), dp(6));
+        top.addView(new LogoView(this), lp(dp(40), dp(40)));
+        TextView name = text(this, "GoCleaner", 21, TEXT);
         name.setTypeface(bold());
-        t.addView(name);
-        TextView by = text(this, "by Gothy Software", 12, 0xFF6B7794);
-        t.addView(by, lpm(WRAP, WRAP, 0, 4, 0, 0));
-        r.addView(t, lpm(0, WRAP, 12, 0, 0, 0));
-        ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+        top.addView(name, lpm(0, WRAP, 12, 0, 0, 0));
+        ((LinearLayout.LayoutParams) name.getLayoutParams()).weight = 1;
+        LinearLayout os = row(this);
+        os.setBackground(ripple(round(SURFACE2, 22)));
+        os.setPadding(dp(12), dp(9), dp(14), dp(9));
+        os.addView(new IconView(this, I_HEART, 0xFFF472B6), lp(dp(16), dp(16)));
+        TextView ost = text(this, "Open source", 13, TEXT);
+        ost.setTypeface(medium());
+        os.addView(ost, lpm(WRAP, WRAP, 7, 0, 0, 0));
+        os.setOnClickListener(v -> confirmGitHub());
+        top.addView(os);
+        FrameLayout gear = roundButton(I_GEAR);
+        gear.setOnClickListener(v -> openSettings());
+        top.addView(gear, lpm(dp(42), dp(42), 8, 0, 0, 0));
+        root.addView(top, lp(MATCH, WRAP));
 
-        TextView os = pill(this, "Open source", TEAL_LIGHT, 11);
-        r.addView(os);
-        os.setOnClickListener(v -> openRepo());
+        // ---- contenido ----
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        LinearLayout page = col(this);
+        page.setPadding(dp(20), dp(10), dp(20), dp(24));
+        scroll.addView(page);
+
+        LinearLayout header = row(this);
+        stepPill = text(this, "", 13, TEAL_LIGHT);
+        stepPill.setTypeface(medium());
+        stepPill.setBackground(round(SURFACE2, 14));
+        stepPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        header.addView(stepPill);
+        dots = row(this);
+        header.addView(dots, lpm(WRAP, WRAP, 12, 0, 0, 0));
+        stepHeader = header;
+        page.addView(header, lpm(WRAP, WRAP, 0, 0, 0, 14));
+
+        titleView = text(this, "", 30, TEXT);
+        titleView.setTypeface(bold());
+        titleView.setLineSpacing(0, 1.08f);
+        page.addView(titleView);
+        subtitleView = text(this, "", 16, MUTED);
+        subtitleView.setLineSpacing(0, 1.3f);
+        page.addView(subtitleView, lpm(MATCH, WRAP, 0, 10, 0, 22));
+        body = col(this);
+        page.addView(body, lp(MATCH, WRAP));
+        root.addView(scroll, new LinearLayout.LayoutParams(MATCH, 0, 1f));
+
+        // ---- pie ----
+        LinearLayout foot = row(this);
+        foot.setPadding(dp(16), dp(12), dp(16), dp(16));
+        FrameLayout back = roundButton(I_LEFT);
+        back.setOnClickListener(v -> onBackPressed());
+        backBtn = back;
+        foot.addView(back, lp(dp(56), dp(56)));
+        View spacer = new View(this);
+        foot.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+        skipBtn = text(this, "Saltar", 15, TEXT);
+        skipBtn.setTypeface(medium());
+        skipBtn.setGravity(Gravity.CENTER);
+        skipBtn.setBackground(ripple(round(SURFACE2, 28)));
+        skipBtn.setPadding(dp(20), 0, dp(20), 0);
+        skipBtn.setOnClickListener(v -> onSkip());
+        foot.addView(skipBtn, lpm(WRAP, dp(56), 0, 0, 10, 0));
+        nextBtn = new FrameLayout(this);
+        nextBtn.setBackground(ripple(accent(28)));
+        nextBtn.setElevation(dp(6));
+        LinearLayout nb = row(this);
+        nb.setGravity(Gravity.CENTER);
+        nb.setPadding(dp(24), 0, dp(22), 0);
+        nextText = text(this, "Empezar", 16.5f, Color.WHITE);
+        nextText.setTypeface(bold());
+        nextText.setSingleLine(true);
+        nb.addView(nextText);
+        nextIcon = new IconView(this, I_RIGHT, Color.WHITE);
+        nb.addView(nextIcon, lpm(dp(18), dp(18), 10, 0, 0, 0));
+        nextBtn.addView(nb, new FrameLayout.LayoutParams(WRAP, MATCH, Gravity.CENTER));
+        nextBtn.setOnClickListener(v -> onNext());
+        foot.addView(nextBtn, lp(WRAP, dp(56)));
+        root.addView(foot, lp(MATCH, WRAP));
+
+        setContentView(root);
+    }
+
+    private FrameLayout roundButton(int icon) {
+        FrameLayout f = new FrameLayout(this);
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(SURFACE2);
+        f.setBackground(ripple(g));
+        f.addView(new IconView(this, icon, TEXT), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        return f;
+    }
+
+    private void setHeader(String title, String subtitle, boolean showSteps) {
+        titleView.setText(title);
+        subtitleView.setText(subtitle);
+        stepHeader.setVisibility(showSteps ? View.VISIBLE : View.GONE);
+        body.removeAllViews();
+    }
+
+    private void setNext(String text, boolean arrow, boolean visible) {
+        nextText.setText(text);
+        nextIcon.setVisibility(arrow ? View.VISIBLE : View.GONE);
+        nextBtn.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    private void setSkip(String text) {
+        skipBtn.setText(text == null ? "" : text);
+        skipBtn.setVisibility(text == null ? View.GONE : View.VISIBLE);
+    }
+
+    private void buildDots(int cur, int count) {
+        dots.removeAllViews();
+        for (int k = 0; k < count; k++) {
+            View d = new View(this);
+            d.setBackground(k == cur ? accent(5) : round(k < cur ? TEAL_LIGHT : BORDER, 5));
+            if (k < cur) d.setAlpha(0.6f);
+            dots.addView(d, lpm(k == cur ? dp(26) : dp(10), dp(10), 0, 0, 6, 0));
+        }
+    }
+
+    // =====================================================================
+    // Bienvenida
+    // =====================================================================
+    private void showWelcome() {
+        current = -1;
+        setHeader("¡Hola! Vamos a hacer lugar en tu celular", "Te guiamos paso a paso. Elegí qué revisar y tocá «Empezar». Funciona sin internet.", false);
+        backBtn.setVisibility(View.INVISIBLE);
+        setSkip(null);
+        setNext("Empezar", true, true);
+
+        if (!hasAccess()) {
+            LinearLayout perm = col(this);
+            perm.setBackground(round(Ui.dark ? 0xFF2A2108 : 0xFFFFF6DA, 26));
+            perm.setPadding(dp(20), dp(18), dp(20), dp(20));
+            TextView pt = text(this, "Primero, un permiso", 18, Ui.dark ? 0xFFFCD34D : 0xFF92400E);
+            pt.setTypeface(bold());
+            perm.addView(pt);
+            TextView pd = text(this, "Para ver tus archivos, GoCleaner necesita «Acceso a todos los archivos». Todo se procesa en tu celular: nada se sube a internet.", 14.5f, Ui.dark ? 0xFFD9CCA6 : 0xFF78501A);
+            pd.setLineSpacing(0, 1.3f);
+            perm.addView(pd, lpm(MATCH, WRAP, 0, 8, 0, 14));
+            TextView pb = pillButton("Dar acceso", 0xFFF59E0B, 0xFF1A1204);
+            pb.setOnClickListener(v -> requestAccess());
+            perm.addView(pb, lp(WRAP, dp(48)));
+            body.addView(perm, lpm(MATCH, WRAP, 0, 0, 0, 18));
+        }
+
+        for (Vol v : vols) body.addView(volumeCard(v), lpm(MATCH, WRAP, 0, 0, 0, 12));
+
+        LinearLayout opts = col(this);
+        opts.setBackground(card());
+        opts.setPadding(dp(20), dp(6), dp(16), dp(6));
+        opts.addView(switchRow("Borrar temporales sin preguntar", "Miniaturas que se regeneran solas y temporales viejos.", Prefs.autoTemp,
+                v -> { Prefs.autoTemp = v; Prefs.save(this); }));
+        View div = new View(this);
+        div.setBackgroundColor(BORDER);
+        opts.addView(div, lp(MATCH, dp(1)));
+        opts.addView(switchRow("Borrar restos de apps desinstaladas sin preguntar", "Si lo dejás apagado, te los mostramos para que decidas.", Prefs.autoLeftovers,
+                v -> { Prefs.autoLeftovers = v; Prefs.save(this); }));
+        body.addView(opts, lpm(MATCH, WRAP, 0, 6, 0, 0));
+        scroll.scrollTo(0, 0);
+    }
+
+    interface BoolCallback { void set(boolean v); }
+
+    private View switchRow(String title, String desc, boolean value, BoolCallback cb) {
+        LinearLayout r = row(this);
+        r.setPadding(0, dp(14), 0, dp(14));
+        LinearLayout t = col(this);
+        TextView a = text(this, title, 16, TEXT);
+        a.setTypeface(medium());
+        t.addView(a);
+        TextView d = text(this, desc, 13, MUTED);
+        d.setLineSpacing(0, 1.2f);
+        t.addView(d, lpm(MATCH, WRAP, 0, 4, 0, 0));
+        r.addView(t, weight(1));
+        Switch sw = new Switch(this);
+        sw.setChecked(value);
+        sw.setThumbTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Color.WHITE, Color.WHITE}));
+        sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{TEAL, Ui.dark ? 0xFF3A4568 : 0xFFC9D2E3}));
+        sw.setOnCheckedChangeListener((x, v) -> cb.set(v));
+        r.addView(sw, lpm(WRAP, WRAP, 12, 0, 0, 0));
         return r;
     }
 
-    private View buildNav() {
-        LinearLayout nav = row(this);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(NAV);
-        nav.setBackground(bg);
-        nav.setPadding(dp(8), dp(8), dp(8), dp(10));
-        String[] names = {"Inicio", "Carpetas", "Archivos", "Por tipo"};
-        int[] icons = {I_HOME, I_FOLDER, I_FILE, I_PIE};
-        navItems = new LinearLayout[4];
-        for (int i = 0; i < 4; i++) {
-            final int idx = i;
-            LinearLayout it = col(this);
-            it.setGravity(Gravity.CENTER_HORIZONTAL);
-            it.setPadding(0, dp(6), 0, dp(6));
-            it.setBackground(ripple(round(Color.TRANSPARENT, 14)));
-            IconView iv = new IconView(this, icons[i], FAINT);
-            it.addView(iv, lp(dp(24), dp(24)));
-            TextView tv = text(this, names[i], 11.5f, FAINT);
-            tv.setTypeface(medium());
-            it.addView(tv, lpm(WRAP, WRAP, 0, 5, 0, 0));
-            it.setOnClickListener(v -> showPage(idx));
-            nav.addView(it, weight(1));
-            navItems[i] = it;
-        }
-        return nav;
+    private TextView pillButton(String label, int bg, int fg) {
+        TextView t = text(this, label, 15.5f, fg);
+        t.setTypeface(medium());
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(ripple(round(bg, 24)));
+        t.setPadding(dp(22), 0, dp(22), 0);
+        return t;
     }
 
-    private void showPage(int i) {
-        page = i;
-        for (int p = 0; p < pages.length; p++) pages[p].setVisibility(p == i ? View.VISIBLE : View.GONE);
-        for (int p = 0; p < navItems.length; p++) {
-            int c = p == i ? TEAL_LIGHT : FAINT;
-            ((IconView) navItems[p].getChildAt(0)).set(((IconView) navItems[p].getChildAt(0)).icon, c);
-            ((TextView) navItems[p].getChildAt(1)).setTextColor(c);
-            navItems[p].setBackground(ripple(round(p == i ? SURFACE2 : Color.TRANSPARENT, 14)));
-        }
-        boolean has = !roots.isEmpty();
-        for (int p = 1; p < 4; p++) {
-            emptyViews[p].setVisibility(has ? View.GONE : View.VISIBLE);
-            listViews[p].setVisibility(has ? View.VISIBLE : View.GONE);
-        }
-    }
-
-    // =====================================================================
-    // Inicio
-    // =====================================================================
-    private View buildHome() {
-        ScrollView sv = new ScrollView(this);
-        homeScroll = sv;
-        sv.setFillViewport(true);
+    private View volumeCard(final Vol v) {
         LinearLayout c = col(this);
-        c.setPadding(dp(20), dp(6), dp(20), dp(28));
-        sv.addView(c);
-
-        // Cartel open source
-        LinearLayout os = row(this);
-        os.setBackground(ripple(round(0xFF0F2A2A, 12)));
-        os.setPadding(dp(12), dp(10), dp(12), dp(10));
-        os.addView(new IconView(this, I_INFO, TEAL_LIGHT), lp(dp(18), dp(18)));
-        TextView ost = text(this, "Este software es open source, y será gratis de por vida.", 12.5f, 0xFFB4E9E0);
-        ost.setLineSpacing(0, 1.15f);
-        os.addView(ost, lpm(0, WRAP, 10, 0, 8, 0));
-        ((LinearLayout.LayoutParams) ost.getLayoutParams()).weight = 1;
-        TextView gh = text(this, "GitHub ›", 12.5f, TEAL_LIGHT);
-        gh.setTypeface(medium());
-        os.addView(gh);
-        os.setOnClickListener(v -> openRepo());
-        c.addView(os, lp(MATCH, WRAP));
-
-        TextView title = text(this, "Liberá espacio\nen tu celular", 28, Color.WHITE);
-        title.setTypeface(bold());
-        title.setLineSpacing(0, 1.1f);
-        c.addView(title, lpm(WRAP, WRAP, 0, 22, 0, 0));
-        TextView sub = text(this, "Tocá Analizar: GoCleaner borra solo lo que siempre se puede borrar y te muestra todo lo demás de mayor a menor, para que decidas. Funciona sin internet y no envía ningún dato.", 14, MUTED);
-        sub.setLineSpacing(0, 1.3f);
-        c.addView(sub, lpm(MATCH, WRAP, 0, 10, 0, 0));
-
-        // Permiso
-        permCard = col(this);
-        permCard.setBackground(round(0xFF2A2108, 16));
-        permCard.setPadding(dp(16), dp(14), dp(16), dp(16));
-        TextView pt = text(this, "Falta un permiso", 15, 0xFFFCD34D);
-        pt.setTypeface(medium());
-        permCard.addView(pt);
-        TextView pd = text(this, "Para analizar tus archivos, GoCleaner necesita «Acceso a todos los archivos». Todo se procesa en tu celular: nada se sube a internet.", 13, 0xFFD9CCA6);
-        pd.setLineSpacing(0, 1.25f);
-        permCard.addView(pd, lpm(MATCH, WRAP, 0, 8, 0, 12));
-        TextView pb = text(this, "Dar acceso", 14, 0xFF1A1204);
-        pb.setTypeface(medium());
-        pb.setGravity(Gravity.CENTER);
-        pb.setBackground(ripple(round(0xFFF59E0B, 12)));
-        pb.setPadding(dp(18), dp(11), dp(18), dp(11));
-        pb.setOnClickListener(v -> requestAccess());
-        permCard.addView(pb, lp(WRAP, WRAP));
-        c.addView(permCard, lpm(MATCH, WRAP, 0, 18, 0, 0));
-
-        c.addView(label(this, "ALMACENAMIENTO"), lpm(WRAP, WRAP, 0, 26, 0, 12));
-        volumesBox = col(this);
-        c.addView(volumesBox, lp(MATCH, WRAP));
-
-        // Opción de limpieza automática
-        LinearLayout opt = row(this);
-        opt.setBackground(card());
-        opt.setPadding(dp(16), dp(14), dp(12), dp(14));
-        LinearLayout ot = col(this);
-        TextView o1 = text(this, "Limpieza automática", 15, TEXT);
-        o1.setTypeface(medium());
-        ot.addView(o1);
-        TextView o2 = text(this, "Al analizar, borra miniaturas regenerables y temporales viejos", 12.5f, MUTED);
-        o2.setLineSpacing(0, 1.2f);
-        ot.addView(o2, lpm(MATCH, WRAP, 0, 4, 0, 0));
-        opt.addView(ot, weight(1));
-        swClean = new Switch(this);
-        swClean.setChecked(true);
-        ColorStateList thumb = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{Color.WHITE, MUTED});
-        ColorStateList track = new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{TEAL, 0xFF24314F});
-        swClean.setThumbTintList(thumb);
-        swClean.setTrackTintList(track);
-        opt.addView(swClean);
-        c.addView(opt, lpm(MATCH, WRAP, 0, 4, 0, 0));
-
-        // Botón principal
-        btnScan = new FrameLayout(this);
-        btnScan.setBackground(ripple(accent(16)));
-        btnScan.setElevation(dp(8));
-        LinearLayout bl = row(this);
-        bl.setGravity(Gravity.CENTER);
-        btnScanIcon = new IconView(this, I_SEARCH, Color.WHITE);
-        bl.addView(btnScanIcon, lp(dp(20), dp(20)));
-        btnScanText = text(this, "Analizar ahora", 16.5f, Color.WHITE);
-        btnScanText.setTypeface(bold());
-        bl.addView(btnScanText, lpm(WRAP, WRAP, 10, 0, 0, 0));
-        btnScan.addView(bl, new FrameLayout.LayoutParams(MATCH, MATCH));
-        btnScan.setOnClickListener(v -> { if (running) cancelScan(); else startScan(); });
-        c.addView(btnScan, lpm(MATCH, dp(58), 0, 18, 0, 0));
-
-        // Progreso
-        progressCard = col(this);
-        progressCard.setBackground(card());
-        progressCard.setPadding(dp(16), dp(16), dp(16), dp(16));
-        LinearLayout pr = row(this);
-        progPhase = text(this, "Analizando…", 15, TEXT);
-        progPhase.setTypeface(medium());
-        pr.addView(progPhase, weight(1));
-        progCount = text(this, "", 12.5f, MUTED);
-        pr.addView(progCount);
-        progressCard.addView(pr, lp(MATCH, WRAP));
-        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-        bar.setIndeterminate(true);
-        bar.setIndeterminateTintList(ColorStateList.valueOf(TEAL));
-        progressCard.addView(bar, lpm(MATCH, WRAP, 0, 10, 0, 6));
-        progPath = text(this, "", 11.5f, FAINT);
-        progPath.setSingleLine(true);
-        progPath.setEllipsize(TextUtils.TruncateAt.START);
-        progressCard.addView(progPath, lp(MATCH, WRAP));
-        progressCard.setVisibility(View.GONE);
-        c.addView(progressCard, lpm(MATCH, WRAP, 0, 16, 0, 0));
-
-        // Resultados
-        resultsBox = col(this);
-        resultsBox.setVisibility(View.GONE);
-        resultsBox.addView(label(this, "RESULTADO DEL ANÁLISIS"), lpm(WRAP, WRAP, 0, 26, 0, 12));
-        LinearLayout r1 = row(this), r2 = row(this);
-        TextView[] a = statCard(r1, I_BROOM, TEAL, "LIBERADO", true);
-        statFreed = a[0]; statFreedSub = a[1];
-        TextView[] bb = statCard(r1, I_PHONE, 0xFF60A5FA, "ANALIZADO", false);
-        statScanned = bb[0]; statScannedSub = bb[1];
-        TextView[] cc = statCard(r2, I_FILE, 0xFFA78BFA, "ARCHIVOS", true);
-        statFiles = cc[0]; statFilesSub = cc[1];
-        TextView[] dd = statCard(r2, I_CLOCK, 0xFFFB923C, "TIEMPO", false);
-        statTime = dd[0];
-        dd[1].setText("limpieza + análisis");
-        resultsBox.addView(r1, lp(MATCH, WRAP));
-        resultsBox.addView(r2, lpm(MATCH, WRAP, 0, 10, 0, 0));
-
-        LinearLayout dist = col(this);
-        dist.setBackground(card());
-        dist.setPadding(dp(18), dp(18), dp(18), dp(8));
-        LinearLayout dh = row(this);
-        TextView dtt = text(this, "¿En qué se usa tu espacio?", 16, TEXT);
-        dtt.setTypeface(medium());
-        dh.addView(dtt, weight(1));
-        distTotal = text(this, "", 12, MUTED);
-        dh.addView(distTotal);
-        dist.addView(dh, lp(MATCH, WRAP));
-        distView = new DistView(this);
-        dist.addView(distView, lpm(MATCH, dp(12), 0, 16, 0, 16));
-        distLegend = col(this);
-        dist.addView(distLegend, lp(MATCH, WRAP));
-        resultsBox.addView(dist, lpm(MATCH, WRAP, 0, 12, 0, 0));
-
-        LinearLayout tips = col(this);
-        tips.setBackground(card());
-        tips.setPadding(dp(18), dp(18), dp(18), dp(10));
-        TextView tt = text(this, "Recomendaciones", 16, TEXT);
-        tt.setTypeface(medium());
-        tips.addView(tt);
-        tips.addView(text(this, "Para liberar todavía más espacio", 12, 0xFF6B7794), lpm(WRAP, WRAP, 0, 4, 0, 12));
-        tipsBox = col(this);
-        tips.addView(tipsBox, lp(MATCH, WRAP));
-        resultsBox.addView(tips, lpm(MATCH, WRAP, 0, 12, 0, 0));
-
-        LinearLayout cl = col(this);
-        cl.setBackground(card());
-        cl.setPadding(dp(18), dp(18), dp(18), dp(10));
-        TextView ct = text(this, "Limpieza automática", 16, TEXT);
-        ct.setTypeface(medium());
-        cl.addView(ct);
-        cleanBox = col(this);
-        cl.addView(cleanBox, lpm(MATCH, WRAP, 0, 10, 0, 0));
-        resultsBox.addView(cl, lpm(MATCH, WRAP, 0, 12, 0, 0));
-
-        TextView foot = text(this, "GoCleaner · open source y gratis de por vida · Gothy Software", 11.5f, FAINT);
-        foot.setGravity(Gravity.CENTER);
-        foot.setOnClickListener(v -> openRepo());
-        c.addView(resultsBox, lp(MATCH, WRAP));
-        c.addView(foot, lpm(MATCH, WRAP, 0, 26, 0, 0));
-        return sv;
-    }
-
-    private TextView[] statCard(LinearLayout parent, int icon, int color, String caption, boolean first) {
-        LinearLayout k = col(this);
-        k.setBackground(card());
-        k.setPadding(dp(14), dp(14), dp(14), dp(14));
-        LinearLayout hr = row(this);
+        c.setPadding(dp(18), dp(16), dp(18), dp(18));
+        LinearLayout r = row(this);
         FrameLayout ib = new FrameLayout(this);
-        ib.setBackground(round(Color.argb(38, Color.red(color), Color.green(color), Color.blue(color)), 9));
-        ib.addView(new IconView(this, icon, color), new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
-        hr.addView(ib, lp(dp(28), dp(28)));
-        TextView cap = label(this, caption);
-        hr.addView(cap, lpm(WRAP, WRAP, 9, 0, 0, 0));
-        k.addView(hr);
-        TextView v = text(this, "—", 22, first && icon == I_BROOM ? TEAL_LIGHT : TEXT);
-        v.setTypeface(bold());
-        k.addView(v, lpm(WRAP, WRAP, 0, 14, 0, 0));
-        TextView s = text(this, "", 11.5f, 0xFF6B7794);
-        s.setSingleLine(true);
-        s.setEllipsize(TextUtils.TruncateAt.END);
-        k.addView(s, lpm(MATCH, WRAP, 0, 6, 0, 0));
-        LinearLayout.LayoutParams p = weight(1);
-        p.setMargins(first ? 0 : dp(5), 0, first ? dp(5) : 0, 0);
-        parent.addView(k, p);
-        return new TextView[]{v, s};
+        GradientDrawable ov = new GradientDrawable();
+        ov.setShape(GradientDrawable.OVAL);
+        ov.setColor(SURFACE2);
+        ib.setBackground(ov);
+        ib.addView(new IconView(this, v.primary ? I_PHONE : I_SD, TEAL_LIGHT), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        r.addView(ib, lp(dp(50), dp(50)));
+        LinearLayout t = col(this);
+        TextView n = text(this, v.name, 18, TEXT);
+        n.setTypeface(bold());
+        t.addView(n);
+        long used = v.total - v.free;
+        t.addView(text(this, Fmt.size(used) + " usados de " + Fmt.size(v.total), 13.5f, MUTED), lpm(WRAP, WRAP, 0, 4, 0, 0));
+        r.addView(t, lpm(0, WRAP, 14, 0, 0, 0));
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+        final CheckView ck = new CheckView(this);
+        ck.set(v.checked ? 1 : 0);
+        r.addView(ck, lp(dp(30), dp(30)));
+        c.addView(r, lp(MATCH, WRAP));
+        BarView bar = new BarView(this);
+        float f = v.total > 0 ? (float) used / v.total : 0;
+        bar.set(f, f > 0.9f ? RED : f > 0.75f ? AMBER : TEAL);
+        c.addView(bar, lpm(MATCH, dp(9), 0, 16, 0, 8));
+        c.addView(text(this, Fmt.size(v.free) + " libres", 13, MUTED));
+        Runnable paint = () -> {
+            GradientDrawable g = round(SURFACE, 28);
+            g.setStroke(dp(2), v.checked ? TEAL : BORDER);
+            c.setBackground(ripple(g));
+            ck.set(v.checked ? 1 : 0);
+        };
+        paint.run();
+        c.setOnClickListener(x -> { v.checked = !v.checked; paint.run(); });
+        return c;
     }
 
     // =====================================================================
-    // Páginas de listas
-    // =====================================================================
-    private LinearLayout pageShell(int idx, String title, String subtitle) {
-        LinearLayout p = col(this);
-        p.setPadding(0, dp(6), 0, 0);
-        LinearLayout hd = col(this);
-        hd.setPadding(dp(20), 0, dp(20), dp(12));
-        TextView t = text(this, title, 26, Color.WHITE);
-        t.setTypeface(bold());
-        hd.addView(t);
-        TextView s = text(this, subtitle, 13, MUTED);
-        s.setLineSpacing(0, 1.2f);
-        hd.addView(s, lpm(MATCH, WRAP, 0, 6, 0, 0));
-        p.addView(hd, lp(MATCH, WRAP));
-
-        LinearLayout empty = col(this);
-        empty.setGravity(Gravity.CENTER);
-        empty.setPadding(dp(32), 0, dp(32), dp(60));
-        FrameLayout eb = new FrameLayout(this);
-        eb.setBackground(round(SURFACE2, 22));
-        eb.addView(new IconView(this, I_SEARCH, TEAL_LIGHT), new FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER));
-        empty.addView(eb, lp(dp(72), dp(72)));
-        TextView e1 = text(this, "Todavía no analizaste nada", 19, TEXT);
-        e1.setTypeface(bold());
-        empty.addView(e1, lpm(WRAP, WRAP, 0, 18, 0, 0));
-        TextView e2 = text(this, "Volvé a Inicio y tocá «Analizar ahora».", 13.5f, MUTED);
-        empty.addView(e2, lpm(WRAP, WRAP, 0, 8, 0, 18));
-        TextView eg = text(this, "Ir a Inicio", 14.5f, Color.WHITE);
-        eg.setTypeface(medium());
-        eg.setBackground(ripple(accent(14)));
-        eg.setPadding(dp(24), dp(12), dp(24), dp(12));
-        eg.setOnClickListener(v -> showPage(0));
-        empty.addView(eg);
-        p.addView(empty, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        emptyViews[idx] = empty;
-        return p;
-    }
-
-    private ListView newList(RowAdapter ad) {
-        ListView lv = new ListView(this);
-        lv.setAdapter(ad);
-        lv.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        lv.setDividerHeight(dp(8));
-        lv.setSelector(new ColorDrawable(Color.TRANSPARENT));
-        lv.setPadding(dp(16), 0, dp(16), dp(16));
-        lv.setClipToPadding(false);
-        lv.setVerticalScrollBarEnabled(false);
-        return lv;
-    }
-
-    private View buildFolders() {
-        LinearLayout p = pageShell(1, "Carpetas", "De mayor a menor. Tocá una carpeta para entrar; mantené apretado para ver opciones.");
-        LinearLayout content = col(this);
-        LinearLayout bar = row(this);
-        bar.setPadding(dp(20), 0, dp(20), dp(12));
-        FrameLayout up = new FrameLayout(this);
-        up.setBackground(ripple(round(SURFACE2, 12)));
-        up.addView(new IconView(this, I_UP, TEXT), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        up.setOnClickListener(v -> { if (current != null && current.parent != null) showFolder(current.parent); });
-        btnUp = up;
-        bar.addView(up, lp(dp(40), dp(40)));
-        LinearLayout tt = col(this);
-        folderTitle = text(this, "", 15.5f, TEXT);
-        folderTitle.setTypeface(medium());
-        folderTitle.setSingleLine(true);
-        folderTitle.setEllipsize(TextUtils.TruncateAt.START);
-        tt.addView(folderTitle);
-        folderSub = text(this, "", 12, MUTED);
-        tt.addView(folderSub, lpm(WRAP, WRAP, 0, 4, 0, 0));
-        bar.addView(tt, lpm(0, WRAP, 12, 0, 0, 0));
-        ((LinearLayout.LayoutParams) tt.getLayoutParams()).weight = 1;
-        content.addView(bar, lp(MATCH, WRAP));
-        folderAdapter = new RowAdapter();
-        ListView lv = newList(folderAdapter);
-        lv.setOnItemClickListener((a, v, pos, id) -> {
-            Row r = folderAdapter.rows.get(pos);
-            if (r.item instanceof DirNode) showFolder((DirNode) r.item);
-            else if (r.item instanceof FileEntry) showItem(r);
-        });
-        lv.setOnItemLongClickListener((a, v, pos, id) -> { showItem(folderAdapter.rows.get(pos)); return true; });
-        content.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        p.addView(content, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        listViews[1] = content;
-        return p;
-    }
-
-    private View buildFiles() {
-        LinearLayout p = pageShell(2, "Archivos pesados", "Los 500 archivos más grandes. Tocá uno para ver qué es y si conviene borrarlo.");
-        filesAdapter = new RowAdapter();
-        ListView lv = newList(filesAdapter);
-        lv.setOnItemClickListener((a, v, pos, id) -> showItem(filesAdapter.rows.get(pos)));
-        p.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        listViews[2] = lv;
-        return p;
-    }
-
-    private View buildTypes() {
-        LinearLayout p = pageShell(3, "Por tipo", "Cuánto ocupa cada tipo de archivo en lo analizado.");
-        typesAdapter = new RowAdapter();
-        ListView lv = newList(typesAdapter);
-        p.addView(lv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
-        listViews[3] = lv;
-        return p;
-    }
-
-    // =====================================================================
-    // Permisos y volúmenes
+    // Permisos y almacenamientos
     // =====================================================================
     private boolean hasAccess() {
         if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
@@ -527,11 +378,7 @@ public class MainActivity extends Activity {
 
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
-        refreshPermission();
-    }
-
-    private void refreshPermission() {
-        if (permCard != null) permCard.setVisibility(hasAccess() ? View.GONE : View.VISIBLE);
+        if (current == -1) showWelcome();
     }
 
     private void loadVolumes() {
@@ -549,7 +396,6 @@ public class MainActivity extends Activity {
                 if (!r.getAbsolutePath().equals(primary.getAbsolutePath())) addVol(r, "Tarjeta SD", false);
             }
         }
-        renderVolumes();
     }
 
     private void addVol(File root, String name, boolean primary) {
@@ -563,533 +409,663 @@ public class MainActivity extends Activity {
         vols.add(v);
     }
 
-    private void renderVolumes() {
-        volumesBox.removeAllViews();
-        for (final Vol v : vols) {
-            LinearLayout cardV = col(this);
-            cardV.setPadding(dp(16), dp(14), dp(16), dp(16));
-            LinearLayout r = row(this);
-            FrameLayout ib = new FrameLayout(this);
-            ib.setBackground(round(SURFACE2, 12));
-            ib.addView(new IconView(this, v.primary ? I_PHONE : I_SD, TEAL_LIGHT), new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-            r.addView(ib, lp(dp(42), dp(42)));
-            LinearLayout t = col(this);
-            TextView n = text(this, v.name, 15.5f, TEXT);
-            n.setTypeface(medium());
-            t.addView(n);
-            long used = v.total - v.free;
-            t.addView(text(this, Fmt.size(used) + " usados de " + Fmt.size(v.total), 12.5f, MUTED), lpm(WRAP, WRAP, 0, 5, 0, 0));
-            r.addView(t, lpm(0, WRAP, 12, 0, 0, 0));
-            ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
-            final FrameLayout chk = new FrameLayout(this);
-            final IconView ci = new IconView(this, I_CHECK, Color.WHITE);
-            chk.addView(ci, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
-            r.addView(chk, lp(dp(24), dp(24)));
-            cardV.addView(r, lp(MATCH, WRAP));
-            BarView bar = new BarView(this);
-            float f = v.total > 0 ? (float) used / v.total : 0;
-            bar.set(f, f > 0.9f ? RED : f > 0.75f ? AMBER : TEAL);
-            cardV.addView(bar, lpm(MATCH, dp(6), 0, 14, 0, 8));
-            cardV.addView(text(this, Fmt.size(v.free) + " libres", 12, MUTED));
-            final LinearLayout cv = cardV;
-            Runnable paint = () -> {
-                GradientDrawable g = card();
-                g.setStroke(dp(1.5f), v.checked ? TEAL : BORDER);
-                cv.setBackground(ripple(g));
-                GradientDrawable dot = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{TEAL, BLUE});
-                dot.setShape(GradientDrawable.OVAL);
-                if (!v.checked) { dot.setColors(new int[]{Color.TRANSPARENT, Color.TRANSPARENT}); dot.setStroke(dp(1.5f), 0xFF33415F); }
-                chk.setBackground(dot);
-                ci.setVisibility(v.checked ? View.VISIBLE : View.INVISIBLE);
-            };
-            paint.run();
-            cardV.setOnClickListener(x -> { if (!running) { v.checked = !v.checked; paint.run(); } });
-            volumesBox.addView(cardV, lpm(MATCH, WRAP, 0, 0, 0, 10));
-        }
-    }
-
-    private void openRepo() {
-        try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPO)));
-        } catch (Exception e) {
-            Toast.makeText(this, REPO, Toast.LENGTH_LONG).show();
-        }
+    private static long freeOf(File root) {
+        try { return new StatFs(root.getAbsolutePath()).getAvailableBytes(); } catch (Exception e) { return 0; }
     }
 
     // =====================================================================
     // Análisis
     // =====================================================================
-    private void startScan() {
+    private void startAnalysis() {
         if (!hasAccess()) { requestAccess(); return; }
         final List<Vol> sel = new ArrayList<>();
         for (Vol v : vols) if (v.checked) sel.add(v);
-        if (sel.isEmpty()) { Toast.makeText(this, "Elegí al menos un almacenamiento", Toast.LENGTH_SHORT).show(); return; }
-        final boolean clean = swClean.isChecked();
-        setRunning(true);
-        final Scanner sc = new Scanner(clean);
+        if (sel.isEmpty()) { bubbleDialog("Elegí al menos uno", "Marcá el almacenamiento que querés revisar.", "Entendido", null, null); return; }
+        freeBefore.clear();
+        for (Vol v : sel) freeBefore.put(v.name, freeOf(v.root));
+        freedTotal = 0;
+        current = -2;
+        setHeader("Analizando…", "Tarda unos segundos. Mientras tanto, ya borramos lo que siempre se puede borrar.", false);
+        backBtn.setVisibility(View.INVISIBLE);
+        setNext("", false, false);
+        setSkip("Cancelar");
+        body.addView(progressCard(), lp(MATCH, WRAP));
+        started = System.currentTimeMillis();
         scanner = null;
-        phase = clean ? "Limpiando" : "Analizando";
+        phase = "Preparando";
+        final boolean autoTemp = Prefs.autoTemp, autoLeft = Prefs.autoLeftovers;
         new Thread(() -> {
-            List<CleanResult> cr = new ArrayList<>();
-            if (clean) {
+            List<CleanResult> auto = new ArrayList<>();
+            if (autoTemp) {
+                phase = "Borrando temporales";
                 List<File> rs = new ArrayList<>();
                 for (Vol v : sel) rs.add(v.root);
-                cr.addAll(Cleaner.run(MainActivity.this, rs));
+                auto.addAll(Cleaner.run(MainActivity.this, rs));
             }
-            phase = "Analizando";
+            phase = "Revisando tus archivos";
+            Scanner sc = new Scanner(autoTemp);
             scanner = sc;
-            final List<DirNode> nodes = new ArrayList<>();
-            for (Vol v : sel) {
-                if (sc.cancel) break;
-                nodes.add(sc.scan(v.root, v.name));
+            List<DirNode> nodes = new ArrayList<>();
+            for (Vol v : sel) { if (sc.cancel) break; nodes.add(sc.scan(v.root, v.name)); }
+            if (sc.tmpClean.deleted > 0) auto.add(sc.tmpClean);
+            phase = "Buscando restos de apps";
+            PlanBuilder.Result plan = new PlanBuilder(getPackageManager()).build(nodes);
+            if (autoLeft && !plan.leftovers.isEmpty()) {
+                CleanResult r = new CleanResult("Restos de apps desinstaladas");
+                for (CleanGroup g : plan.leftovers) {
+                    List<CleanItem> done = new ArrayList<>();
+                    for (CleanItem it : g.items) {
+                        if (!it.checked) continue; // las que tienen fotos o videos se dejan para revisar
+                        if (Scanner.deleteRecursive(new File(it.path))) { r.bytes += it.size; r.deleted++; done.add(it); }
+                        else r.skipped++;
+                    }
+                    g.items.removeAll(done);
+                }
+                auto.add(r);
             }
-            if (sc.tmpClean.deleted > 0) cr.add(sc.tmpClean);
-            final long[] kinds = summarize(nodes, sel);
-            final List<CleanResult> fcr = cr;
-            h.post(() -> finished(sc, nodes, fcr, kinds));
-        }, "scan").start();
+            final boolean cancelled = sc.cancel;
+            h.post(() -> analysisDone(cancelled, auto, plan));
+        }, "analisis").start();
         h.post(tick);
+    }
+
+    private View progressCard() {
+        LinearLayout c = col(this);
+        c.setBackground(card());
+        c.setPadding(dp(22), dp(22), dp(22), dp(22));
+        progPhase = text(this, "Preparando…", 13.5f, TEAL_LIGHT);
+        progPhase.setTypeface(medium());
+        progPhase.setBackground(round(SURFACE2, 14));
+        progPhase.setPadding(dp(12), dp(6), dp(12), dp(6));
+        c.addView(progPhase, lp(WRAP, WRAP));
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(TEAL));
+        c.addView(bar, lpm(MATCH, WRAP, 0, 16, 0, 12));
+        LinearLayout nums = row(this);
+        LinearLayout a = col(this);
+        progSize = text(this, "0 B", 28, TEXT);
+        progSize.setTypeface(bold());
+        a.addView(progSize);
+        a.addView(text(this, "revisados", 13, MUTED));
+        nums.addView(a, weight(1));
+        LinearLayout bb = col(this);
+        progFiles = text(this, "0", 28, TEXT);
+        progFiles.setTypeface(bold());
+        bb.addView(progFiles);
+        bb.addView(text(this, "archivos", 13, MUTED));
+        nums.addView(bb, weight(1));
+        c.addView(nums, lp(MATCH, WRAP));
+        progPath = text(this, "", 12, FAINT);
+        progPath.setSingleLine(true);
+        progPath.setEllipsize(TextUtils.TruncateAt.START);
+        c.addView(progPath, lpm(MATCH, WRAP, 0, 14, 0, 0));
+        return c;
     }
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!running) return;
+            if (current != -2 || progPhase == null) return;
+            progPhase.setText(phase + "…");
             Scanner sc = scanner;
-            long ms = System.currentTimeMillis() - started;
-            if (sc == null) {
-                progPhase.setText(phase + "…");
-                progPath.setText(Cleaner.status);
-                progCount.setText(Fmt.duration(ms));
-            } else {
-                progPhase.setText(phase + "…  " + Fmt.size(sc.bytes.get()));
-                progCount.setText(Fmt.count(sc.files.get()) + " archivos · " + Fmt.duration(ms));
+            if (sc != null) {
+                progSize.setText(Fmt.size(sc.bytes.get()));
+                progFiles.setText(Fmt.count(sc.files.get()));
                 progPath.setText(sc.current);
-            }
+            } else progPath.setText(Cleaner.status);
             h.postDelayed(this, 150);
         }
     };
 
-    private void cancelScan() {
-        Scanner sc = scanner;
-        if (sc != null) sc.cancel = true;
-        phase = "Cancelando";
+    private void analysisDone(boolean cancelled, List<CleanResult> auto, PlanBuilder.Result plan) {
+        if (cancelled) { showWelcome(); toast("Análisis cancelado"); return; }
+        autoResults = auto;
+        for (CleanResult r : auto) freedTotal += r.bytes;
+        steps = new ArrayList<>();
+        steps.add(new Step(StepKind.AUTO, "", ""));
+        if (!nonEmpty(plan.leftovers).isEmpty()) {
+            Step s = new Step(StepKind.LEFTOVERS, "Restos de apps que ya no tenés", "Apps que desinstalaste dejaron carpetas. Ya está marcado lo seguro: tocá «Borrar» y listo.");
+            s.groups = nonEmpty(plan.leftovers);
+            steps.add(s);
+        }
+        if (!plan.borrable.isEmpty()) {
+            Step s = new Step(StepKind.BORRABLE, "Basura que podés borrar tranquilo", "Instaladores viejos, cachés y archivos temporales. Si una app los necesita, los vuelve a crear.");
+            s.groups = plan.borrable;
+            steps.add(s);
+        }
+        if (!plan.review.isEmpty()) {
+            Step s = new Step(StepKind.REVIEW, "Revisá esto antes de borrarlo", "WhatsApp, descargas y más. Puede que te sirva o no: marcá solo lo que ya no necesites.");
+            s.groups = plan.review;
+            steps.add(s);
+        }
+        if (!plan.large.isEmpty()) {
+            Step s = new Step(StepKind.LARGE, "Lo que más lugar ocupa", "Tus archivos más pesados. No marcamos nada: elegí vos.");
+            s.groups = plan.large;
+            steps.add(s);
+        }
+        steps.add(new Step(StepKind.ACTIONS, "Últimos ajustes", "Dos atajos a Ajustes de Android para liberar todavía más."));
+        steps.add(new Step(StepKind.DONE, "¡Terminamos!", "Tu celular tiene más lugar libre. Podés volver a pasar GoCleaner cuando quieras: es gratis y lo va a seguir siendo."));
+        showStep(0);
     }
 
-    private void setRunning(boolean on) {
-        running = on;
-        btnScanText.setText(on ? "Cancelar" : "Analizar ahora");
-        btnScanIcon.setVisibility(on ? View.GONE : View.VISIBLE);
-        btnScan.setBackground(ripple(on ? round(0xFFDC2626, 16) : accent(16)));
-        swClean.setEnabled(!on);
-        progressCard.setVisibility(on ? View.VISIBLE : View.GONE);
-        if (on) {
-            started = System.currentTimeMillis();
-            resultsBox.setVisibility(View.GONE);
-            progPhase.setText("Preparando…");
-            progPath.setText("");
-            progCount.setText("");
+    private static List<CleanGroup> nonEmpty(List<CleanGroup> l) {
+        List<CleanGroup> out = new ArrayList<>();
+        for (CleanGroup g : l) if (!g.items.isEmpty()) out.add(g);
+        return out;
+    }
+
+    // =====================================================================
+    // Pasos
+    // =====================================================================
+    private void showStep(int i) {
+        current = i;
+        Step st = steps.get(i);
+        int counted = steps.size() - 1;
+        boolean done = st.kind == StepKind.DONE;
+        setHeader(st.title, st.subtitle, !done);
+        stepPill.setText("Paso " + (i + 1) + " de " + counted);
+        buildDots(i, counted);
+        backBtn.setVisibility(i > 0 && !done ? View.VISIBLE : View.INVISIBLE);
+        setSkip(null);
+        switch (st.kind) {
+            case AUTO: renderAuto(); break;
+            case ACTIONS: renderActions(); break;
+            case DONE: renderDone(); break;
+            default: renderGroups(st); break;
+        }
+        scroll.scrollTo(0, 0);
+    }
+
+    private void renderAuto() {
+        long freed = 0;
+        int files = 0;
+        for (CleanResult r : autoResults) { freed += r.bytes; files += r.deleted; }
+        titleView.setText(freed > 0 ? "¡Primer paso listo!" : "Todo estaba limpio");
+        subtitleView.setText(freed > 0 ? "Ya borramos solo lo que siempre se puede borrar. Acá no tenés que hacer nada."
+                : Prefs.autoTemp ? "No había temporales para borrar. Sigamos." : "La limpieza automática está apagada (la podés prender en Configuración).");
+        LinearLayout hero = row(this);
+        hero.setBackground(accent(30));
+        hero.setPadding(dp(22), dp(22), dp(22), dp(22));
+        FrameLayout ck = new FrameLayout(this);
+        GradientDrawable ov = new GradientDrawable();
+        ov.setShape(GradientDrawable.OVAL);
+        ov.setColor(0x33FFFFFF);
+        ck.setBackground(ov);
+        ck.addView(new IconView(this, I_CHECK, Color.WHITE), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        hero.addView(ck, lp(dp(56), dp(56)));
+        LinearLayout t = col(this);
+        TextView big = text(this, Fmt.size(freed), 34, Color.WHITE);
+        big.setTypeface(bold());
+        t.addView(big);
+        t.addView(text(this, "liberados · " + Fmt.files(files), 14, 0xE6FFFFFF), lpm(WRAP, WRAP, 0, 4, 0, 0));
+        hero.addView(t, lpm(0, WRAP, 16, 0, 0, 0));
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+        body.addView(hero, lpm(MATCH, WRAP, 0, 0, 0, 14));
+        if (!autoResults.isEmpty()) {
+            LinearLayout list = col(this);
+            list.setBackground(card());
+            list.setPadding(dp(20), dp(8), dp(20), dp(8));
+            for (CleanResult r : autoResults) {
+                LinearLayout rr = row(this);
+                rr.setPadding(0, dp(12), 0, dp(12));
+                rr.addView(new IconView(this, I_CHECK, TEAL_LIGHT), lp(dp(18), dp(18)));
+                LinearLayout m = col(this);
+                TextView a = text(this, r.label, 15.5f, TEXT);
+                a.setTypeface(medium());
+                m.addView(a);
+                m.addView(text(this, Fmt.files(r.deleted) + (r.deleted == 1 ? " borrado" : " borrados"), 12.5f, MUTED), lpm(WRAP, WRAP, 0, 3, 0, 0));
+                rr.addView(m, lpm(0, WRAP, 12, 0, 8, 0));
+                ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
+                TextView s = text(this, Fmt.size(r.bytes), 15.5f, TEXT);
+                s.setTypeface(bold());
+                rr.addView(s);
+                list.addView(rr);
+            }
+            body.addView(list, lp(MATCH, WRAP));
+        }
+        setNext("Siguiente", true, true);
+    }
+
+    private void renderGroups(Step st) {
+        body.removeAllViews();
+        long size = 0;
+        int count = 0;
+        for (CleanGroup g : st.groups) { size += g.selectedSize(); count += g.selectedCount(); }
+
+        LinearLayout sum = row(this);
+        LinearLayout st1 = col(this);
+        TextView a = text(this, count == 0 ? "No marcaste nada" : "Vas a liberar " + Fmt.size(size), 18, TEXT);
+        a.setTypeface(bold());
+        st1.addView(a);
+        TextView b = text(this, count == 0 ? "Tocá «Siguiente» o marcá lo que quieras borrar." : "Se borra definitivamente (Android no tiene papelera para esto).", 12.5f, MUTED);
+        b.setLineSpacing(0, 1.2f);
+        st1.addView(b, lpm(MATCH, WRAP, 0, 3, 0, 0));
+        sum.addView(st1, weight(1));
+        TextView all = pillButton(count == 0 ? "Marcar todo" : "Desmarcar", SURFACE2, TEXT);
+        final boolean target = count == 0;
+        all.setOnClickListener(v -> { for (CleanGroup g : st.groups) g.setAll(target); renderGroups(st); });
+        sum.addView(all, lpm(WRAP, dp(42), 10, 0, 0, 0));
+        body.addView(sum, lpm(MATCH, WRAP, 0, 0, 0, 14));
+
+        for (CleanGroup g : st.groups) body.addView(groupCard(st, g), lpm(MATCH, WRAP, 0, 0, 0, 12));
+
+        if (count > 0) {
+            setNext("Borrar · " + Fmt.size(size), false, true);
+            setSkip("Saltar");
         } else {
-            elapsed = System.currentTimeMillis() - started;
+            setNext("Siguiente", true, true);
+            setSkip(null);
         }
     }
 
-    private static DirNode rootOf(DirNode d) {
-        while (d.parent != null) d = d.parent;
-        return d;
-    }
-
-    private long[] summarize(List<DirNode> nodes, List<Vol> sel) {
-        long[] sums = new long[Kind.values().length];
-        for (int i = 0; i < nodes.size(); i++) {
-            DirNode n = nodes.get(i);
-            accumulate(n, n, sums);
-            Vol v = sel.get(i);
-            long other = (v.total - v.free) - n.size;
-            if (other > 0) sums[Kind.SISTEMA.ordinal()] += other; // apps instaladas, datos privados y Android
-        }
-        return sums;
-    }
-
-    private void accumulate(DirNode root, DirNode d, long[] sums) {
-        String rel = Scanner.rel(root, d.path);
-        sums[Classifier.forDir(rel).kind.ordinal()] += d.smallSize;
-        for (FileEntry f : d.bigFiles)
-            sums[Classifier.forFile(rel.isEmpty() ? f.name.toLowerCase() : rel + "/" + f.name.toLowerCase(), f.name).kind.ordinal()] += f.size;
-        for (DirNode c : d.children) accumulate(root, c, sums);
-    }
-
-    private void finished(Scanner sc, List<DirNode> nodes, List<CleanResult> cr, long[] kinds) {
-        setRunning(false);
-        roots = nodes;
-        top = sc.topFiles();
-        cleanResults = cr;
-        long freed = 0, deleted = 0, total = 0;
-        for (CleanResult r : cr) { freed += r.bytes; deleted += r.deleted; }
-        for (DirNode n : nodes) total += n.size;
-
-        statFreed.setText(Fmt.size(freed));
-        statFreedSub.setText(swClean.isChecked() ? Fmt.files(deleted) + (deleted == 1 ? " borrado" : " borrados") : "limpieza desactivada");
-        statScanned.setText(Fmt.size(total));
-        statScannedSub.setText(nodes.size() == 1 ? nodes.get(0).name : nodes.size() + " almacenamientos");
-        statFiles.setText(Fmt.count(sc.files.get()));
-        statFilesSub.setText("en " + Fmt.count(sc.dirs.get()) + " carpetas");
-        statTime.setText(Fmt.duration(elapsed));
-
-        buildDistribution(kinds);
-        buildTips(kinds);
-        buildClean();
-        buildFilesList();
-        buildTypesList(sc);
-        if (!nodes.isEmpty()) showFolder(nodes.get(0));
-        resultsBox.setVisibility(View.VISIBLE);
-        showPage(page);
-        homeScroll.post(() -> homeScroll.smoothScrollTo(0, Math.max(0, resultsBox.getTop() - dp(8))));
-        if (sc.cancel) Toast.makeText(this, "Análisis cancelado: resultados parciales", Toast.LENGTH_SHORT).show();
-    }
-
-    private void buildDistribution(long[] kinds) {
-        Kind[] order = {Kind.SISTEMA, Kind.PERSONAL, Kind.REVISAR, Kind.APPS, Kind.BORRABLE, Kind.TEMPORAL, Kind.OTRO};
-        long[] vals = new long[order.length];
-        int[] cols = new int[order.length];
-        long t = 0;
-        for (long k : kinds) t += k;
-        distLegend.removeAllViews();
-        for (int i = 0; i < order.length; i++) {
-            long v = kinds[order[i].ordinal()];
-            vals[i] = v;
-            cols[i] = Classifier.color(order[i]);
-            if (v <= 0) continue;
-            LinearLayout r = row(this);
-            View dot = new View(this);
-            GradientDrawable g = new GradientDrawable();
-            g.setShape(GradientDrawable.OVAL);
-            g.setColor(cols[i]);
-            dot.setBackground(g);
-            r.addView(dot, lp(dp(10), dp(10)));
-            LinearLayout m = col(this);
-            String name = order[i] == Kind.SISTEMA ? "Apps y sistema" : Classifier.tag(order[i]);
-            String desc = order[i] == Kind.SISTEMA ? "Apps instaladas, sus datos y Android" : Classifier.desc(order[i]);
-            TextView nt = text(this, name, 14, TEXT);
-            nt.setTypeface(medium());
-            m.addView(nt);
-            m.addView(text(this, desc, 11.5f, 0xFF6B7794), lpm(WRAP, WRAP, 0, 3, 0, 0));
-            r.addView(m, lpm(0, WRAP, 12, 0, 0, 0));
-            ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
-            LinearLayout rr = col(this);
-            rr.setGravity(Gravity.END);
-            TextView st = text(this, Fmt.size(v), 14, TEXT);
-            st.setTypeface(medium());
-            rr.addView(st, lp(WRAP, WRAP));
-            rr.addView(text(this, Fmt.pct(v / (double) Math.max(1, t)), 11.5f, FAINT), lpm(WRAP, WRAP, 0, 3, 0, 0));
-            r.addView(rr);
-            distLegend.addView(r, lpm(MATCH, WRAP, 0, 0, 0, 14));
-        }
-        distView.set(vals, cols);
-        distTotal.setText(Fmt.size(t) + " usados");
-    }
-
-    private void addTip(int icon, int color, String title, String detail, String size, Runnable action) {
-        LinearLayout r = row(this);
-        r.setGravity(Gravity.TOP);
-        r.setBackground(action != null ? ripple(round(0xFF141E36, 14)) : round(0xFF141E36, 14));
-        r.setPadding(dp(12), dp(12), dp(12), dp(12));
+    private View groupCard(final Step st, final CleanGroup g) {
+        LinearLayout c = col(this);
+        c.setBackground(card());
+        c.setPadding(dp(16), dp(16), dp(14), dp(16));
+        LinearLayout hr = row(this);
+        CheckView ck = new CheckView(this);
+        ck.set(g.state());
+        ck.setOnClickListener(v -> { g.setAll(g.state() != 1); renderGroups(st); });
+        hr.addView(ck, lp(dp(30), dp(30)));
         FrameLayout ib = new FrameLayout(this);
-        ib.setBackground(round(Color.argb(38, Color.red(color), Color.green(color), Color.blue(color)), 10));
-        ib.addView(new IconView(this, icon, color), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        r.addView(ib, lp(dp(34), dp(34)));
+        int col = Classifier.color(g.kind);
+        ib.setBackground(round(Color.argb(40, Color.red(col), Color.green(col), Color.blue(col)), 16));
+        ib.addView(new IconView(this, g.icon, col), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        hr.addView(ib, lpm(dp(48), dp(48), 12, 0, 12, 0));
         LinearLayout m = col(this);
-        TextView t = text(this, title, 14, TEXT);
-        t.setTypeface(medium());
+        TextView t = text(this, g.title, 16.5f, TEXT);
+        t.setTypeface(bold());
         m.addView(t);
-        TextView d = text(this, detail, 12, MUTED);
+        TextView sz = text(this, Fmt.size(g.totalSize()) + " · " + g.countText(), 12.5f, MUTED);
+        m.addView(sz, lpm(WRAP, WRAP, 0, 3, 0, 0));
+        hr.addView(m, weight(1));
+        FrameLayout chev = roundButton(g.expanded ? I_UPCHEV : I_DOWN);
+        chev.setOnClickListener(v -> { g.expanded = !g.expanded; renderGroups(st); });
+        hr.addView(chev, lpm(dp(40), dp(40), 8, 0, 0, 0));
+        c.addView(hr, lp(MATCH, WRAP));
+        TextView d = text(this, g.description, 13.5f, MUTED);
         d.setLineSpacing(0, 1.25f);
-        m.addView(d, lpm(MATCH, WRAP, 0, 4, 0, 0));
-        r.addView(m, lpm(0, WRAP, 12, 0, 8, 0));
-        ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
-        if (size != null) {
-            TextView s = text(this, size, 13.5f, color);
-            s.setTypeface(medium());
-            r.addView(s);
+        c.addView(d, lpm(MATCH, WRAP, 0, 10, 0, 0));
+        hr.setOnLongClickListener(v -> { groupMenu(st, g); return true; });
+        c.setOnLongClickListener(v -> { groupMenu(st, g); return true; });
+
+        if (g.expanded) {
+            LinearLayout box = col(this);
+            box.setBackground(round(SURFACE2, 20));
+            box.setPadding(dp(12), dp(10), dp(12), dp(10));
+            box.addView(text(this, "Desmarcá lo que quieras conservar. Mantené apretado para excluirlo siempre.", 12, MUTED), lpm(MATCH, WRAP, 0, 0, 0, 6));
+            int shown = 0;
+            for (final CleanItem it : g.items) {
+                if (shown++ >= 150) {
+                    box.addView(text(this, "… y " + Fmt.count(g.items.size() - 150) + " más (también se incluyen)", 12.5f, MUTED), lpm(MATCH, WRAP, 0, 6, 0, 0));
+                    break;
+                }
+                LinearLayout ir = row(this);
+                ir.setPadding(0, dp(8), 0, dp(8));
+                CheckView ic = new CheckView(this);
+                ic.set(it.checked ? 1 : 0);
+                ir.addView(ic, lp(dp(24), dp(24)));
+                LinearLayout im = col(this);
+                TextView it1 = text(this, it.title, 14.5f, TEXT);
+                it1.setSingleLine(true);
+                it1.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                im.addView(it1);
+                TextView it2 = text(this, it.detail, 11.5f, MUTED);
+                it2.setSingleLine(true);
+                it2.setEllipsize(TextUtils.TruncateAt.START);
+                im.addView(it2, lpm(MATCH, WRAP, 0, 2, 0, 0));
+                ir.addView(im, lpm(0, WRAP, 10, 0, 8, 0));
+                ((LinearLayout.LayoutParams) im.getLayoutParams()).weight = 1;
+                TextView is = text(this, Fmt.size(it.size), 13.5f, TEXT);
+                is.setTypeface(medium());
+                ir.addView(is);
+                ir.setOnClickListener(v -> { it.checked = !it.checked; renderGroups(st); });
+                ir.setOnLongClickListener(v -> { itemMenu(st, it); return true; });
+                box.addView(ir, lp(MATCH, WRAP));
+            }
+            c.addView(box, lpm(MATCH, WRAP, 0, 12, 0, 0));
         }
-        if (action != null) r.setOnClickListener(v -> action.run());
-        tipsBox.addView(r, lpm(MATCH, WRAP, 0, 0, 0, 8));
+        return c;
     }
 
-    private void buildTips(long[] kinds) {
-        tipsBox.removeAllViews();
-        long borrable = kinds[Kind.BORRABLE.ordinal()];
-        if (borrable > 20L * 1024 * 1024)
-            addTip(I_TRASH, Classifier.color(Kind.BORRABLE), "Cachés, APK y archivos basura", "Buscalos con la etiqueta «Borrable» en Carpetas o Archivos pesados.", Fmt.size(borrable), () -> showPage(2));
-        long wa = 0, dl = 0, tg = 0;
-        for (DirNode root : roots) {
-            wa += sizeOf(root, "Android/media/com.whatsapp") + sizeOf(root, "WhatsApp");
-            dl += sizeOf(root, "Download");
-            tg += sizeOf(root, "Android/media/org.telegram.messenger") + sizeOf(root, "Telegram");
-        }
-        if (wa > 200L * 1024 * 1024)
-            addTip(I_CHAT, AMBER, "Revisá WhatsApp", "Fotos, videos y audios de chats. En WhatsApp: Ajustes › Almacenamiento y datos › Administrar almacenamiento.", Fmt.size(wa), null);
-        if (tg > 200L * 1024 * 1024)
-            addTip(I_CHAT, AMBER, "Revisá Telegram", "Archivos descargados de chats. Se pueden volver a bajar.", Fmt.size(tg), null);
-        if (dl > 200L * 1024 * 1024)
-            addTip(I_DOWNLOAD, AMBER, "Revisá tus Descargas", "Suele haber instaladores y archivos que ya no usás.", Fmt.size(dl), () -> {
-                for (DirNode root : roots) {
-                    DirNode d = find(root, "Download");
-                    if (d != null) { showFolder(d); showPage(1); return; }
-                }
-            });
-        addTip(I_BOLT, 0xFF60A5FA, "Borrar la caché de las apps", "Android no deja que una app borre la caché de otras. Hacelo desde Ajustes › Almacenamiento › Apps.", null, () -> {
-            try { startActivity(new Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)); } catch (Exception ignored) { }
+    private void groupMenu(final Step st, final CleanGroup g) {
+        optionsDialog(g.title, new String[]{"Borrar todo este grupo", "Excluir todo el grupo siempre"}, new Runnable[]{
+                () -> confirmDelete(st, new ArrayList<>(g.items), false),
+                () -> exclude(st, new ArrayList<>(g.items))
         });
     }
 
-    private static DirNode find(DirNode root, String rel) {
-        DirNode n = root;
-        for (String part : rel.split("/")) {
-            DirNode next = null;
-            for (DirNode c : n.children) if (c.name.equalsIgnoreCase(part)) { next = c; break; }
-            if (next == null) return null;
-            n = next;
+    private void itemMenu(final Step st, final CleanItem it) {
+        List<CleanItem> one = new ArrayList<>();
+        one.add(it);
+        optionsDialog(it.title, new String[]{"Borrar solo esto", "Excluir siempre"}, new Runnable[]{
+                () -> confirmDelete(st, one, false),
+                () -> exclude(st, one)
+        });
+    }
+
+    private void exclude(Step st, List<CleanItem> items) {
+        for (CleanItem it : items) {
+            Prefs.exclusions.add(it.path);
+            if (it.group != null) it.group.items.remove(it);
         }
-        return n;
+        Prefs.save(this);
+        st.groups = nonEmpty(st.groups);
+        renderGroups(st);
+        toast(items.size() == 1 ? "Excluido: no va a volver a aparecer" : Fmt.count(items.size()) + " elementos excluidos");
     }
 
-    private static long sizeOf(DirNode root, String rel) {
-        DirNode d = find(root, rel);
-        return d == null ? 0 : d.size;
+    private void onNext() {
+        if (deleting) return;
+        if (current == -1) { startAnalysis(); return; }
+        if (current < 0 || current >= steps.size()) return;
+        Step st = steps.get(current);
+        if (st.kind == StepKind.DONE) { loadVolumes(); showWelcome(); return; }
+        List<CleanItem> sel = new ArrayList<>();
+        for (CleanGroup g : st.groups) for (CleanItem it : g.items) if (it.checked) sel.add(it);
+        if (!sel.isEmpty()) { confirmDelete(st, sel, true); return; }
+        advance();
     }
 
-    private void buildClean() {
-        cleanBox.removeAllViews();
-        if (cleanResults.isEmpty()) {
-            TextView t = text(this, swClean.isChecked() ? "No había nada para limpiar: ya estaba todo limpio." : "La limpieza automática estaba desactivada.", 13, MUTED);
-            cleanBox.addView(t, lpm(MATCH, WRAP, 0, 0, 0, 10));
-            return;
-        }
-        for (CleanResult r : cleanResults) {
-            LinearLayout row = row(this);
-            row.addView(new IconView(this, I_CHECK, TEAL), lp(dp(16), dp(16)));
-            LinearLayout m = col(this);
-            m.addView(text(this, r.label, 14, TEXT));
-            m.addView(text(this, Fmt.files(r.deleted) + (r.skipped > 0 ? " · " + r.skipped + " en uso" : ""), 11.5f, FAINT), lpm(WRAP, WRAP, 0, 3, 0, 0));
-            row.addView(m, lpm(0, WRAP, 12, 0, 0, 0));
-            ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
-            TextView s = text(this, Fmt.size(r.bytes), 14, TEAL_LIGHT);
-            s.setTypeface(medium());
-            row.addView(s);
-            cleanBox.addView(row, lpm(MATCH, WRAP, 0, 0, 0, 12));
-        }
+    private void onSkip() {
+        if (current == -2) { Scanner sc = scanner; if (sc != null) sc.cancel = true; phase = "Cancelando"; return; }
+        if (current >= 0 && current < steps.size() && steps.get(current).kind == StepKind.DONE) { finish(); return; }
+        advance();
     }
 
-    // =====================================================================
-    // Listas
-    // =====================================================================
-    private Row makeRow(String title, String sub, long size, double total, Verdict v, int icon, Object item) {
-        Row r = new Row();
-        r.title = title;
-        r.sub = sub;
-        r.size = Fmt.size(size);
-        r.bytes = size;
-        r.tag = Classifier.tag(v.kind);
-        r.tagColor = Classifier.color(v.kind);
-        r.barColor = r.tagColor;
-        r.icon = icon;
-        r.iconColor = icon == I_FOLDER ? 0xFFFACC15 : icon == I_STACK ? 0xFF94A3B8 : MUTED;
-        r.fraction = (float) (size / Math.max(1, total));
-        r.item = item;
-        return r;
+    private void advance() {
+        if (current + 1 < steps.size()) showStep(current + 1);
     }
 
-    private void showFolder(DirNode d) {
-        current = d;
-        DirNode root = rootOf(d);
-        String rel = Scanner.rel(root, d.path);
-        double total = Math.max(1, d.size);
-        List<Row> rows = new ArrayList<>();
-        for (DirNode c : d.children) {
-            String cr = rel.isEmpty() ? c.name.toLowerCase() : rel + "/" + c.name.toLowerCase();
-            Verdict v = Classifier.forDir(cr);
-            String sub = c.denied ? "Sin acceso · protegido por Android" : Fmt.files(c.files) + " · " + Fmt.pct(c.size / total);
-            rows.add(makeRow(c.name, sub, c.size, total, v, I_FOLDER, c));
-        }
-        for (FileEntry f : d.bigFiles) {
-            String fr = rel.isEmpty() ? f.name.toLowerCase() : rel + "/" + f.name.toLowerCase();
-            Verdict v = Classifier.forFile(fr, f.name);
-            rows.add(makeRow(f.name, Fmt.date(f.modified) + " · " + Fmt.pct(f.size / total), f.size, total, v, I_FILE, f));
-        }
-        if (d.smallCount > 0) {
-            Verdict v = Classifier.forDir(rel);
-            rows.add(makeRow(Fmt.files(d.smallCount) + (d.smallCount == 1 ? " chico" : " chicos"), "Archivos de menos de 1 MB", d.smallSize, total, v, I_STACK, null));
-        }
-        Collections.sort(rows, (a, b) -> Long.compare(b.bytes, a.bytes));
-        folderAdapter.set(rows);
-        folderTitle.setText(displayPath(d));
-        folderSub.setText(Fmt.size(d.size) + " · " + Fmt.files(d.files));
-        btnUp.setAlpha(d.parent == null ? 0.35f : 1f);
+    private void confirmDelete(final Step st, final List<CleanItem> items, final boolean advanceAfter) {
+        long size = 0;
+        for (CleanItem it : items) size += it.size;
+        boolean personal = st.kind == StepKind.REVIEW || st.kind == StepKind.LARGE || st.kind == StepKind.LEFTOVERS;
+        String what = Fmt.count(items.size()) + (items.size() == 1 ? " elemento" : " elementos") + " (" + Fmt.size(size) + ")";
+        bubbleDialog("¿Borrar " + Fmt.size(size) + "?",
+                "Vas a borrar " + what + " definitivamente. No se puede deshacer." + (personal ? " Fijate que no haya nada que quieras conservar." : ""),
+                "Sí, borrar", "Cancelar", () -> runDelete(st, items, advanceAfter));
     }
 
-    private static String displayPath(DirNode d) {
-        DirNode root = rootOf(d);
-        return root.name + d.path.substring(root.path.length());
-    }
-
-    private void buildFilesList() {
-        List<Row> rows = new ArrayList<>();
-        double max = top.isEmpty() ? 1 : Math.max(1, top.get(0).size);
-        for (FileEntry f : top) {
-            DirNode root = rootOf(f.parent);
-            String rel = Scanner.rel(root, f.path());
-            Verdict v = Classifier.forFile(rel, f.name);
-            String folder = f.parent.path.length() > root.path.length() ? f.parent.path.substring(root.path.length()) : "/";
-            rows.add(makeRow(f.name, folder, f.size, max, v, I_FILE, f));
-        }
-        filesAdapter.set(rows);
-    }
-
-    private static final int[] TYPE_COLORS = {0xFFF472B6, 0xFFC084FC, 0xFF818CF8, 0xFF60A5FA, 0xFF22D3EE, 0xFF4ADE80, 0xFFFB923C, 0xFFFACC15, 0xFF64748B};
-
-    private void buildTypesList(Scanner sc) {
-        List<Row> rows = new ArrayList<>();
-        long total = 0, max = 1;
-        for (int i = 0; i < FileTypes.NAMES.length; i++) { total += sc.typeSizes.get(i); max = Math.max(max, sc.typeSizes.get(i)); }
-        for (int i = 0; i < FileTypes.NAMES.length; i++) {
-            long s = sc.typeSizes.get(i);
-            if (sc.typeCounts.get(i) == 0) continue;
-            Row r = new Row();
-            r.title = FileTypes.NAMES[i];
-            r.sub = Fmt.files(sc.typeCounts.get(i)) + " · " + FileTypes.EXAMPLES[i];
-            r.size = Fmt.size(s);
-            r.bytes = s;
-            r.tag = Fmt.pct(s / (double) Math.max(1, total));
-            r.tagColor = TYPE_COLORS[i];
-            r.barColor = TYPE_COLORS[i];
-            r.icon = I_PIE;
-            r.iconColor = TYPE_COLORS[i];
-            r.fraction = s / (float) max;
-            rows.add(r);
-        }
-        Collections.sort(rows, (a, b) -> Long.compare(b.bytes, a.bytes));
-        typesAdapter.set(rows);
-    }
-
-    // =====================================================================
-    // Detalle y borrado
-    // =====================================================================
-    private void showItem(final Row r) {
-        if (r == null || r.item == null) return;
-        final boolean isDir = r.item instanceof DirNode;
-        final String path = isDir ? ((DirNode) r.item).path : ((FileEntry) r.item).path();
-        DirNode root = rootOf(isDir ? (DirNode) r.item : ((FileEntry) r.item).parent);
-        String rel = Scanner.rel(root, path);
-        final Verdict v = isDir ? Classifier.forDir(rel) : Classifier.forFile(rel, ((FileEntry) r.item).name);
-        boolean isRoot = isDir && ((DirNode) r.item).parent == null;
-
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert);
-        b.setTitle(r.title);
-        b.setMessage(r.size + "  ·  " + Classifier.tag(v.kind) + "\n\n" + v.advice + "\n\n" + displayPath(isDir ? (DirNode) r.item : ((FileEntry) r.item).parent) + (isDir ? "" : "/" + r.title));
-        if (v.kind != Kind.SISTEMA && !isRoot) b.setPositiveButton("Borrar", (d, w) -> confirmDelete(r, path, v));
-        if (isDir) b.setNeutralButton("Abrir", (d, w) -> { showFolder((DirNode) r.item); showPage(1); });
-        b.setNegativeButton("Cerrar", null);
-        b.show();
-    }
-
-    private void confirmDelete(final Row r, final String path, Verdict v) {
-        String warn = v.kind == Kind.PERSONAL ? "\n\nSon archivos personales: asegurate de tener copia si los querés conservar."
-                : v.kind == Kind.APPS ? "\n\nPertenece a una app: borrarlo puede hacer que esa app pierda datos." : "";
-        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
-                .setTitle("¿Borrar definitivamente?")
-                .setMessage("Se van a eliminar " + r.size + ". Esta acción no se puede deshacer." + warn)
-                .setPositiveButton("Borrar", (d, w) -> {
-                    final File f = new File(path);
-                    new Thread(() -> {
-                        final boolean ok = Scanner.deleteRecursive(f);
-                        h.post(() -> {
-                            if (r.item instanceof DirNode) Scanner.removeDir((DirNode) r.item);
-                            else Scanner.removeFile((FileEntry) r.item);
-                            if (r.item instanceof FileEntry) top.remove(r.item);
-                            else {
-                                List<FileEntry> keep = new ArrayList<>();
-                                for (FileEntry fe : top) if (!fe.path().startsWith(path + "/")) keep.add(fe);
-                                top = keep;
-                            }
-                            buildFilesList();
-                            if (current != null) showFolder(current);
-                            Toast.makeText(this, ok ? "Borrado: " + r.size : "No se pudo borrar todo (puede estar protegido)", Toast.LENGTH_SHORT).show();
-                        });
-                    }).start();
-                })
-                .setNegativeButton("Cancelar", null)
-                .show();
-    }
-
-    // =====================================================================
-    // Adaptador de filas
-    // =====================================================================
-    private final class RowAdapter extends BaseAdapter {
-        List<Row> rows = new ArrayList<>();
-
-        void set(List<Row> r) { rows = r; notifyDataSetChanged(); }
-
-        @Override public int getCount() { return rows.size(); }
-        @Override public Object getItem(int i) { return rows.get(i); }
-        @Override public long getItemId(int i) { return i; }
-
-        @Override
-        public View getView(int pos, View convert, ViewGroup parent) {
-            Holder hd;
-            if (convert == null) {
-                LinearLayout r = row(MainActivity.this);
-                r.setBackground(ripple(round(SURFACE, 16)));
-                r.setPadding(dp(12), dp(12), dp(14), dp(12));
-                hd = new Holder();
-                FrameLayout ib = new FrameLayout(MainActivity.this);
-                ib.setBackground(round(SURFACE2, 12));
-                hd.icon = new IconView(MainActivity.this, I_FILE, MUTED);
-                ib.addView(hd.icon, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
-                r.addView(ib, lp(dp(42), dp(42)));
-                LinearLayout m = col(MainActivity.this);
-                hd.title = text(MainActivity.this, "", 14.5f, TEXT);
-                hd.title.setTypeface(medium());
-                hd.title.setSingleLine(true);
-                hd.title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-                m.addView(hd.title);
-                hd.sub = text(MainActivity.this, "", 11.5f, MUTED);
-                hd.sub.setSingleLine(true);
-                hd.sub.setEllipsize(TextUtils.TruncateAt.START);
-                m.addView(hd.sub, lpm(MATCH, WRAP, 0, 4, 0, 0));
-                hd.bar = new BarView(MainActivity.this);
-                m.addView(hd.bar, lpm(MATCH, dp(4), 0, 9, 0, 0));
-                r.addView(m, lpm(0, WRAP, 12, 0, 10, 0));
-                ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
-                LinearLayout rr = col(MainActivity.this);
-                rr.setGravity(Gravity.END);
-                rr.setMinimumWidth(dp(96));
-                hd.size = text(MainActivity.this, "", 14, TEXT);
-                hd.size.setTypeface(bold());
-                rr.addView(hd.size, lp(WRAP, WRAP));
-                hd.tag = pill(MainActivity.this, "", TEXT, 10.5f);
-                rr.addView(hd.tag, lpm(WRAP, WRAP, 0, 7, 0, 0));
-                r.addView(rr);
-                r.setTag(hd);
-                convert = r;
-            } else {
-                hd = (Holder) convert.getTag();
+    private void runDelete(final Step st, final List<CleanItem> items, final boolean advanceAfter) {
+        deleting = true;
+        final Dialog busy = busyDialog();
+        new Thread(() -> {
+            long freed = 0;
+            int failed = 0;
+            final List<CleanItem> done = new ArrayList<>();
+            for (CleanItem it : items) {
+                File f = new File(it.path);
+                boolean ok = it.isDir ? Scanner.deleteRecursive(f) : (f.delete() || !f.exists());
+                if (ok) { freed += it.size; done.add(it); } else failed++;
             }
-            Row r = rows.get(pos);
-            hd.icon.set(r.icon, r.iconColor);
-            hd.title.setText(r.title);
-            hd.sub.setText(r.sub);
-            hd.size.setText(r.size);
-            hd.tag.setText(r.tag);
-            hd.tag.setTextColor(r.tagColor);
-            hd.tag.setBackground(round(Color.argb(40, Color.red(r.tagColor), Color.green(r.tagColor), Color.blue(r.tagColor)), 10));
-            hd.bar.set(Math.max(r.fraction, 0.004f), r.barColor);
-            return convert;
-        }
+            final long fFreed = freed;
+            final int fFailed = failed;
+            h.post(() -> {
+                busy.dismiss();
+                deleting = false;
+                freedTotal += fFreed;
+                for (CleanItem it : done) if (it.group != null) it.group.items.remove(it);
+                st.groups = nonEmpty(st.groups);
+                toast("Liberaste " + Fmt.size(fFreed) + (fFailed > 0 ? " · " + fFailed + " no se pudieron" : ""));
+                if (advanceAfter) advance();
+                else renderGroups(st);
+            });
+        }, "borrado").start();
     }
 
-    private static final class Holder {
-        IconView icon;
-        TextView title, sub, size, tag;
-        BarView bar;
+    private void renderActions() {
+        body.addView(actionCard(I_BOLT, 0xFF3B82F6, "Borrar la caché de las apps",
+                "Android no deja que una app borre la caché de otras. Desde Ajustes lo hacés en un toque por app.",
+                "Abrir", () -> openSettings(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)), lpm(MATCH, WRAP, 0, 0, 0, 12));
+        body.addView(actionCard(I_TRASH, 0xFFF97316, "Desinstalar apps que no usás",
+                "Las apps instaladas suelen ser lo que más ocupa. Ordenalas por tamaño y sacá las que no uses.",
+                "Abrir", () -> openSettings(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)), lp(MATCH, WRAP));
+        setNext("Siguiente", true, true);
     }
+
+    private View actionCard(int icon, int color, String title, String desc, String button, Runnable action) {
+        LinearLayout c = col(this);
+        c.setBackground(card());
+        c.setPadding(dp(18), dp(18), dp(18), dp(18));
+        LinearLayout r = row(this);
+        FrameLayout ib = new FrameLayout(this);
+        ib.setBackground(round(Color.argb(40, Color.red(color), Color.green(color), Color.blue(color)), 16));
+        ib.addView(new IconView(this, icon, color), new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+        r.addView(ib, lp(dp(48), dp(48)));
+        TextView t = text(this, title, 17, TEXT);
+        t.setTypeface(bold());
+        r.addView(t, lpm(0, WRAP, 14, 0, 0, 0));
+        ((LinearLayout.LayoutParams) t.getLayoutParams()).weight = 1;
+        c.addView(r, lp(MATCH, WRAP));
+        TextView d = text(this, desc, 14, MUTED);
+        d.setLineSpacing(0, 1.25f);
+        c.addView(d, lpm(MATCH, WRAP, 0, 10, 0, 14));
+        TextView b = text(this, button, 15.5f, Color.WHITE);
+        b.setTypeface(bold());
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(ripple(accent(24)));
+        b.setPadding(dp(26), 0, dp(26), 0);
+        b.setOnClickListener(v -> action.run());
+        c.addView(b, lp(WRAP, dp(48)));
+        return c;
+    }
+
+    private void openSettings(String action) {
+        try { startActivity(new Intent(action)); } catch (Exception e) { toast("No se pudo abrir Ajustes"); }
+    }
+
+    private void renderDone() {
+        LinearLayout hero = col(this);
+        hero.setBackground(accent(32));
+        hero.setPadding(dp(24), dp(24), dp(24), dp(26));
+        hero.addView(text(this, "En total liberaste", 16, 0xE6FFFFFF));
+        TextView big = text(this, Fmt.size(freedTotal), 46, Color.WHITE);
+        big.setTypeface(bold());
+        hero.addView(big, lpm(WRAP, WRAP, 0, 6, 0, 0));
+        body.addView(hero, lpm(MATCH, WRAP, 0, 0, 0, 14));
+        for (Vol v : vols) {
+            Long before = freeBefore.get(v.name);
+            if (before == null) continue;
+            long now = freeOf(v.root), gain = now - before;
+            LinearLayout r = row(this);
+            r.setBackground(card());
+            r.setPadding(dp(18), dp(16), dp(18), dp(16));
+            r.addView(new IconView(this, v.primary ? I_PHONE : I_SD, TEAL_LIGHT), lp(dp(24), dp(24)));
+            LinearLayout m = col(this);
+            TextView a = text(this, v.name, 16, TEXT);
+            a.setTypeface(medium());
+            m.addView(a);
+            m.addView(text(this, "Tenías " + Fmt.size(before) + " libres · ahora " + Fmt.size(now), 13, MUTED), lpm(WRAP, WRAP, 0, 3, 0, 0));
+            r.addView(m, lpm(0, WRAP, 14, 0, 8, 0));
+            ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
+            if (gain > 0) {
+                TextView g = text(this, "+" + Fmt.size(gain), 17, TEAL_LIGHT);
+                g.setTypeface(bold());
+                r.addView(g);
+            }
+            body.addView(r, lpm(MATCH, WRAP, 0, 0, 0, 10));
+        }
+        setNext("Analizar de nuevo", false, true);
+        setSkip("Cerrar");
+    }
+
+    // =====================================================================
+    // Ventanas emergentes estilo burbuja
+    // =====================================================================
+    private Dialog baseDialog(View content) {
+        Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(content);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.9f), WRAP);
+            w.setDimAmount(Ui.dark ? 0.7f : 0.5f);
+        }
+        return d;
+    }
+
+    private LinearLayout dialogCard() {
+        LinearLayout c = col(this);
+        c.setBackground(card());
+        c.setPadding(dp(24), dp(24), dp(24), dp(20));
+        return c;
+    }
+
+    private void bubbleDialog(String title, String text, String ok, String cancel, Runnable onOk) {
+        LinearLayout c = dialogCard();
+        TextView t = text(this, title, 22, TEXT);
+        t.setTypeface(bold());
+        c.addView(t);
+        TextView m = text(this, text, 15, MUTED);
+        m.setLineSpacing(0, 1.3f);
+        c.addView(m, lpm(MATCH, WRAP, 0, 10, 0, 20));
+        LinearLayout btns = row(this);
+        btns.setGravity(Gravity.END);
+        final Dialog d = baseDialog(c);
+        if (cancel != null) {
+            TextView cb = pillButton(cancel, SURFACE2, TEXT);
+            cb.setOnClickListener(v -> d.dismiss());
+            btns.addView(cb, lpm(WRAP, dp(48), 0, 0, 10, 0));
+        }
+        TextView ob = text(this, ok, 15.5f, Color.WHITE);
+        ob.setTypeface(bold());
+        ob.setGravity(Gravity.CENTER);
+        ob.setBackground(ripple(accent(24)));
+        ob.setPadding(dp(22), 0, dp(22), 0);
+        ob.setOnClickListener(v -> { d.dismiss(); if (onOk != null) onOk.run(); });
+        btns.addView(ob, lp(WRAP, dp(48)));
+        c.addView(btns, lp(MATCH, WRAP));
+        d.show();
+    }
+
+    private void optionsDialog(String title, String[] labels, Runnable[] actions) {
+        LinearLayout c = dialogCard();
+        TextView t = text(this, title, 19, TEXT);
+        t.setTypeface(bold());
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        c.addView(t, lpm(MATCH, WRAP, 0, 0, 0, 14));
+        final Dialog d = baseDialog(c);
+        for (int i = 0; i < labels.length; i++) {
+            final Runnable a = actions[i];
+            TextView b = pillButton(labels[i], SURFACE2, TEXT);
+            b.setGravity(Gravity.CENTER_VERTICAL);
+            b.setOnClickListener(v -> { d.dismiss(); a.run(); });
+            c.addView(b, lpm(MATCH, dp(52), 0, 0, 0, 10));
+        }
+        TextView cancel = text(this, "Cancelar", 15, MUTED);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(0, dp(10), 0, dp(6));
+        cancel.setOnClickListener(v -> d.dismiss());
+        c.addView(cancel, lp(MATCH, WRAP));
+        d.show();
+    }
+
+    private Dialog busyDialog() {
+        LinearLayout c = dialogCard();
+        TextView t = text(this, "Borrando…", 20, TEXT);
+        t.setTypeface(bold());
+        c.addView(t);
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(TEAL));
+        c.addView(bar, lpm(MATCH, WRAP, 0, 14, 0, 4));
+        Dialog d = baseDialog(c);
+        d.setCancelable(false);
+        d.show();
+        return d;
+    }
+
+    private void confirmGitHub() {
+        bubbleDialog("Vas a salir de GoCleaner",
+                "Se va a abrir tu navegador en el repositorio del proyecto en GitHub:\ngithub.com/GOTHY-SOFTWARE/gocleaner-opensource\n\nAhí está el código y las descargas. Hace falta internet. GoCleaner no envía ningún dato tuyo.",
+                "Abrir GitHub", "Quedarme", () -> {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(REPO))); } catch (Exception e) { toast(REPO); }
+                });
+    }
+
+    private void openSettings() {
+        LinearLayout c = dialogCard();
+        TextView t = text(this, "Configuración", 24, TEXT);
+        t.setTypeface(bold());
+        c.addView(t, lpm(MATCH, WRAP, 0, 0, 0, 16));
+        TextView ap = text(this, "Apariencia", 15.5f, TEXT);
+        ap.setTypeface(medium());
+        c.addView(ap, lpm(MATCH, WRAP, 0, 0, 0, 10));
+        final Dialog d = baseDialog(wrapScroll(c));
+        LinearLayout seg = row(this);
+        String[] keys = {"auto", "light", "dark"};
+        String[] names = {"Auto", "Día", "Noche"};
+        int[] icons = {I_AUTO, I_SUN, I_MOON};
+        for (int i = 0; i < 3; i++) {
+            final String k = keys[i];
+            boolean on = k.equals(Prefs.theme);
+            LinearLayout b = row(this);
+            b.setGravity(Gravity.CENTER);
+            b.setBackground(ripple(on ? accent(22) : round(SURFACE2, 22)));
+            b.addView(new IconView(this, icons[i], on ? Color.WHITE : TEXT), lp(dp(16), dp(16)));
+            TextView bt = text(this, names[i], 14, on ? Color.WHITE : TEXT);
+            bt.setTypeface(medium());
+            b.addView(bt, lpm(WRAP, WRAP, 6, 0, 0, 0));
+            b.setOnClickListener(v -> {
+                Prefs.theme = k;
+                Prefs.save(this);
+                d.dismiss();
+                rebuildKeepingStep();
+                openSettings();
+            });
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(44), 1f);
+            p.setMargins(0, 0, i < 2 ? dp(8) : 0, 0);
+            seg.addView(b, p);
+        }
+        c.addView(seg, lpm(MATCH, WRAP, 0, 0, 0, 14));
+        c.addView(switchRow("Borrar temporales sin preguntar", "Miniaturas y temporales viejos.", Prefs.autoTemp, v -> { Prefs.autoTemp = v; Prefs.save(this); }));
+        c.addView(switchRow("Borrar restos de apps desinstaladas sin preguntar", "Las carpetas con fotos o videos siempre se dejan para revisar.", Prefs.autoLeftovers, v -> { Prefs.autoLeftovers = v; Prefs.save(this); }));
+        TextView ex = text(this, "Exclusiones", 15.5f, TEXT);
+        ex.setTypeface(medium());
+        c.addView(ex, lpm(MATCH, WRAP, 0, 10, 0, 4));
+        TextView exd = text(this, "Lo que excluyas nunca se propone para borrar. Para agregar: mantené apretado un elemento › «Excluir siempre».", 12.5f, MUTED);
+        exd.setLineSpacing(0, 1.2f);
+        c.addView(exd, lpm(MATCH, WRAP, 0, 0, 0, 8));
+        List<String> excl = Prefs.sortedExclusions();
+        if (excl.isEmpty()) c.addView(text(this, "Todavía no excluiste nada.", 13, FAINT), lpm(MATCH, WRAP, 0, 0, 0, 8));
+        for (final String e : excl) {
+            LinearLayout r = row(this);
+            r.setBackground(round(SURFACE2, 18));
+            r.setPadding(dp(14), dp(6), dp(6), dp(6));
+            TextView et = text(this, e, 12.5f, TEXT);
+            et.setSingleLine(true);
+            et.setEllipsize(TextUtils.TruncateAt.START);
+            r.addView(et, weight(1));
+            TextView rm = pillButton("Quitar", SURFACE, TEXT);
+            rm.setOnClickListener(v -> { Prefs.exclusions.remove(e); Prefs.save(this); d.dismiss(); openSettings(); });
+            r.addView(rm, lpm(WRAP, dp(36), 8, 0, 0, 0));
+            c.addView(r, lpm(MATCH, WRAP, 0, 0, 0, 8));
+        }
+        TextView priv = text(this, "GoCleaner funciona sin internet y no envía ningún dato. Tus preferencias se guardan solo en este celular.", 12, FAINT);
+        priv.setLineSpacing(0, 1.2f);
+        c.addView(priv, lpm(MATCH, WRAP, 0, 14, 0, 12));
+        TextView close = pillButton("Listo", SURFACE2, TEXT);
+        close.setOnClickListener(v -> d.dismiss());
+        c.addView(close, lp(MATCH, dp(48)));
+        d.show();
+    }
+
+    private View wrapScroll(View v) {
+        ScrollView s = new ScrollView(this);
+        s.addView(v);
+        return s;
+    }
+
+    /** Cambia el tema sin perder el paso en el que estás. */
+    private void rebuildKeepingStep() {
+        int keep = current;
+        buildUi();
+        if (keep == -1 || keep == -2 || steps.isEmpty()) showWelcome();
+        else showStep(keep);
+    }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 }
