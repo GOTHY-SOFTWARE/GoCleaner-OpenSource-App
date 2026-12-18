@@ -72,6 +72,7 @@ public class MainActivity extends Activity {
 
     // ---------- vistas ----------
     private FrameLayout pageHost;
+    private ScrollView homeScroll;
     private View[] pages;
     private LinearLayout[] navItems;
     private LinearLayout permCard, volumesBox, progressCard, resultsBox, distLegend, tipsBox, cleanBox;
@@ -201,6 +202,7 @@ public class MainActivity extends Activity {
     // =====================================================================
     private View buildHome() {
         ScrollView sv = new ScrollView(this);
+        homeScroll = sv;
         sv.setFillViewport(true);
         LinearLayout c = col(this);
         c.setPadding(dp(20), dp(6), dp(20), dp(28));
@@ -726,7 +728,7 @@ public class MainActivity extends Activity {
         for (DirNode n : nodes) total += n.size;
 
         statFreed.setText(Fmt.size(freed));
-        statFreedSub.setText(swClean.isChecked() ? Fmt.count(deleted) + " archivos borrados" : "limpieza desactivada");
+        statFreedSub.setText(swClean.isChecked() ? Fmt.files(deleted) + (deleted == 1 ? " borrado" : " borrados") : "limpieza desactivada");
         statScanned.setText(Fmt.size(total));
         statScannedSub.setText(nodes.size() == 1 ? nodes.get(0).name : nodes.size() + " almacenamientos");
         statFiles.setText(Fmt.count(sc.files.get()));
@@ -741,6 +743,7 @@ public class MainActivity extends Activity {
         if (!nodes.isEmpty()) showFolder(nodes.get(0));
         resultsBox.setVisibility(View.VISIBLE);
         showPage(page);
+        homeScroll.post(() -> homeScroll.smoothScrollTo(0, Math.max(0, resultsBox.getTop() - dp(8))));
         if (sc.cancel) Toast.makeText(this, "Análisis cancelado: resultados parciales", Toast.LENGTH_SHORT).show();
     }
 
@@ -776,7 +779,7 @@ public class MainActivity extends Activity {
             rr.setGravity(Gravity.END);
             TextView st = text(this, Fmt.size(v), 14, TEXT);
             st.setTypeface(medium());
-            rr.addView(st);
+            rr.addView(st, lp(WRAP, WRAP));
             rr.addView(text(this, Fmt.pct(v / (double) Math.max(1, t)), 11.5f, FAINT), lpm(WRAP, WRAP, 0, 3, 0, 0));
             r.addView(rr);
             distLegend.addView(r, lpm(MATCH, WRAP, 0, 0, 0, 14));
@@ -867,7 +870,7 @@ public class MainActivity extends Activity {
             row.addView(new IconView(this, I_CHECK, TEAL), lp(dp(16), dp(16)));
             LinearLayout m = col(this);
             m.addView(text(this, r.label, 14, TEXT));
-            m.addView(text(this, Fmt.count(r.deleted) + " archivos" + (r.skipped > 0 ? " · " + r.skipped + " en uso" : ""), 11.5f, FAINT), lpm(WRAP, WRAP, 0, 3, 0, 0));
+            m.addView(text(this, Fmt.files(r.deleted) + (r.skipped > 0 ? " · " + r.skipped + " en uso" : ""), 11.5f, FAINT), lpm(WRAP, WRAP, 0, 3, 0, 0));
             row.addView(m, lpm(0, WRAP, 12, 0, 0, 0));
             ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
             TextView s = text(this, Fmt.size(r.bytes), 14, TEAL_LIGHT);
@@ -905,7 +908,7 @@ public class MainActivity extends Activity {
         for (DirNode c : d.children) {
             String cr = rel.isEmpty() ? c.name.toLowerCase() : rel + "/" + c.name.toLowerCase();
             Verdict v = Classifier.forDir(cr);
-            String sub = c.denied ? "Sin acceso · protegido por Android" : Fmt.count(c.files) + " archivos · " + Fmt.pct(c.size / total);
+            String sub = c.denied ? "Sin acceso · protegido por Android" : Fmt.files(c.files) + " · " + Fmt.pct(c.size / total);
             rows.add(makeRow(c.name, sub, c.size, total, v, I_FOLDER, c));
         }
         for (FileEntry f : d.bigFiles) {
@@ -915,12 +918,12 @@ public class MainActivity extends Activity {
         }
         if (d.smallCount > 0) {
             Verdict v = Classifier.forDir(rel);
-            rows.add(makeRow(Fmt.count(d.smallCount) + " archivos chicos", "Archivos de menos de 1 MB", d.smallSize, total, v, I_STACK, null));
+            rows.add(makeRow(Fmt.files(d.smallCount) + (d.smallCount == 1 ? " chico" : " chicos"), "Archivos de menos de 1 MB", d.smallSize, total, v, I_STACK, null));
         }
         Collections.sort(rows, (a, b) -> Long.compare(b.bytes, a.bytes));
         folderAdapter.set(rows);
         folderTitle.setText(displayPath(d));
-        folderSub.setText(Fmt.size(d.size) + " · " + Fmt.count(d.files) + " archivos");
+        folderSub.setText(Fmt.size(d.size) + " · " + Fmt.files(d.files));
         btnUp.setAlpha(d.parent == null ? 0.35f : 1f);
     }
 
@@ -953,7 +956,7 @@ public class MainActivity extends Activity {
             if (sc.typeCounts.get(i) == 0) continue;
             Row r = new Row();
             r.title = FileTypes.NAMES[i];
-            r.sub = Fmt.count(sc.typeCounts.get(i)) + " archivos · " + FileTypes.EXAMPLES[i];
+            r.sub = Fmt.files(sc.typeCounts.get(i)) + " · " + FileTypes.EXAMPLES[i];
             r.size = Fmt.size(s);
             r.bytes = s;
             r.tag = Fmt.pct(s / (double) Math.max(1, total));
@@ -1059,9 +1062,10 @@ public class MainActivity extends Activity {
                 ((LinearLayout.LayoutParams) m.getLayoutParams()).weight = 1;
                 LinearLayout rr = col(MainActivity.this);
                 rr.setGravity(Gravity.END);
+                rr.setMinimumWidth(dp(96));
                 hd.size = text(MainActivity.this, "", 14, TEXT);
                 hd.size.setTypeface(bold());
-                rr.addView(hd.size);
+                rr.addView(hd.size, lp(WRAP, WRAP));
                 hd.tag = pill(MainActivity.this, "", TEXT, 10.5f);
                 rr.addView(hd.tag, lpm(WRAP, WRAP, 0, 7, 0, 0));
                 r.addView(rr);

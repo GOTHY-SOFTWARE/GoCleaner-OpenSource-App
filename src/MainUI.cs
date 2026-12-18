@@ -624,7 +624,7 @@ namespace GoCleaner
             if (d.SmallFilesCount > 0)
             {
                 var v = Classifier.ForDir(dpath);
-                rows.Add(MakeRow(Fmt.Count(d.SmallFilesCount) + " archivos de menos de 1 MB", GFiles, d.SmallFilesSize, total, v, v.Advice, null, Fmt.Count(d.SmallFilesCount), "", null));
+                rows.Add(MakeRow(Fmt.Count(d.SmallFilesCount) + (d.SmallFilesCount == 1 ? " archivo" : " archivos") + " de menos de 1 MB", GFiles, d.SmallFilesSize, total, v, v.Advice, null, Fmt.Count(d.SmallFilesCount), "", null));
             }
             rows.Sort((a, b) => b.Size.CompareTo(a.Size));
             folderList.ItemsSource = rows;

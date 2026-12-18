@@ -25,4 +25,19 @@ foreach ($k in $sizes.Keys) {
     $bmp.Save((Join-Path $dir 'ic_launcher.png'), [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
 }
+# Capa frontal del ícono adaptativo (Android 8+): escoba blanca sobre fondo transparente, lienzo de 108 dp.
+$fg = @{ 'mipmap-mdpi' = 108; 'mipmap-hdpi' = 162; 'mipmap-xhdpi' = 216; 'mipmap-xxhdpi' = 324; 'mipmap-xxxhdpi' = 432 }
+foreach ($k in $fg.Keys) {
+    $s = $fg[$k]
+    $bmp = New-Object System.Drawing.Bitmap $s, $s
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAliasGridFit'
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $font = New-Object System.Drawing.Font $fontName, ([single]($s * 0.36)), ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
+    $fmt = New-Object System.Drawing.StringFormat; $fmt.Alignment = 'Center'; $fmt.LineAlignment = 'Center'
+    $g.DrawString([string][char]0xEA99, $font, [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, ([single]($s * 0.02)), $s, $s), $fmt)
+    $g.Dispose()
+    $bmp.Save((Join-Path (Join-Path $res $k) 'ic_launcher_fg.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+}
 Write-Host "Íconos generados en $res"

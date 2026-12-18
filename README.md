@@ -60,6 +60,12 @@ Listo: lo vas a encontrar en el **menú Inicio** y en el **escritorio**.
    *(Lo necesita para poder ver tus carpetas. Todo se procesa en el celular: nada se sube a internet.)*
 6. Tocá **Analizar ahora**.
 
+<p align="center">
+  <img src="docs/android-resultados.png" alt="Resultado del análisis en Android" width="250">
+  <img src="docs/android-carpetas.png" alt="Carpetas de mayor a menor" width="250">
+  <img src="docs/android-archivos.png" alt="Archivos más pesados" width="250">
+</p>
+
 ---
 
 ## 🧽 ¿Qué borra solo y qué no?
@@ -174,6 +180,18 @@ powershell -ExecutionPolicy Bypass -File android\build-apk.ps1 -Sdk "C:\ruta\al\
 ```
 
 (Si definiste `ANDROID_HOME` y `JAVA_HOME`, no hace falta pasar `-Sdk` ni `-Jdk`.) El APK queda en `dist/GoCleaner.apk`.
+
+**Probarlo en un emulador** (sin celular):
+
+```powershell
+sdkmanager "emulator" "platform-tools" "system-images;android-34;default;x86_64"
+avdmanager create avd -n gocleaner -k "system-images;android-34;default;x86_64" -d pixel_6
+emulator -avd gocleaner                      # en otra terminal
+adb install -r dist\GoCleaner.apk
+adb shell appops set --uid com.gothysoftware.gocleaner MANAGE_EXTERNAL_STORAGE allow   # da el permiso sin tocar la pantalla
+adb shell am start -n com.gothysoftware.gocleaner/.MainActivity
+adb logcat -s AndroidRuntime:E               # muestra errores si la app se cierra
+```
 
 **Firma:** la primera vez, el script crea una clave propia en `android/signing/`. Esa carpeta **nunca se sube** al repo. Los APK oficiales de Releases están firmados con la clave de Gothy Software. Un APK que compiles vos va a tener otra firma, y Android no deja instalarlo encima del oficial: desinstalá uno antes de instalar el otro.
 

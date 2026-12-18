@@ -99,6 +99,8 @@ final class Fmt {
 
     static String count(long n) { return NumberFormat.getIntegerInstance(ES).format(n); }
 
+    static String files(long n) { return count(n) + (n == 1 ? " archivo" : " archivos"); }
+
     static String pct(double f) {
         if (f <= 0) return "0%";
         if (f < 0.001) return "<0,1%";
